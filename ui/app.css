@@ -178,4 +178,3 @@ body.site #shell,body.site #dock{visibility:hidden}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 /* Three buttons in one row: they must neither wrap onto each other nor squeeze. */
 .opt .sizes{display:flex;flex:none;gap:6px}.opt .sizes .pill{margin:0;white-space:nowrap}
-.row .d{display:flex;align-items:center;gap:4px}.row .dl{width:24px;height:24px;display:grid;place-items:center;border-radius:7px;color:var(--dim)}.row .dl:hover{background:var(--hover);color:var(--accent)}.row .dl svg{width:14px;height:14px}

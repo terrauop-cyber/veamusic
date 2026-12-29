@@ -349,8 +349,6 @@ function card(i) {
 }
 const linked = (i) => i.links?.some((l) => l.page)
   ? i.links.map((l) => l.page ? h('button', { class: 'link', onclick: (e) => { e.stopPropagation(); go({ browse: l.page.id, params: l.page.params }); } }, l.text) : l.text) : [i.sub];
-// The small arrow at the right of a track.
-const grabber = (id) => id && h('button', { class: 'dl', title: 'Скачать', 'aria-label': 'Скачать', onclick: (e) => { e.stopPropagation(); post({ op: 'download', id }); }, onkeydown: (e) => e.stopPropagation() }, icon('download'));
 function row(i, { ctx, n } = {}) {
   const act = () => open(i), id = i.play?.videoId;
   const add = (next) => async (e) => { e.stopPropagation(); try { await ask('enqueue', { videoId: id, next }); toast(next ? 'Сыграет следующим' : 'Добавлено в очередь'); } catch (x) { toast(x.message); } };
@@ -358,7 +356,7 @@ function row(i, { ctx, n } = {}) {
     h('div', { class: 'art' }, n ? String(n) : img(i.art || ctx?.art, i.top ? 200 : 96)),
     h('div', { style: 'min-width:0' }, h('div', { class: 't', title: i.title }, i.title), h('div', { class: 's' }, linked(i))),
     h('div', { class: 'acts' }, id && [h('button', { class: 'icon', title: 'В плейлист', 'aria-label': 'В плейлист', onclick: (e) => { e.stopPropagation(); openPicker(e.currentTarget, { id, title: i.title }); } }, icon('plus')), h('button', { class: 'icon', title: 'Сыграть следующим', 'aria-label': 'Сыграть следующим', onclick: add(true) }, icon('after')), h('button', { class: 'icon', title: 'В очередь', 'aria-label': 'В очередь', onclick: add(false) }, icon('add'))]),
-    h('div', { class: 'd' }, i.dur || '', grabber(id)));
+    h('div', { class: 'd' }, i.dur || ''));
 }
 
 function themesPage() {
@@ -867,7 +865,7 @@ async function side() {
   if (tab === 'queue') {
     lyricsFor = '';
     if (!queue.items.length) return box.replaceChildren(empty('Очередь пуста', 'Включи любой трек, и здесь появится продолжение.'));
-    box.replaceChildren(...queue.items.map((i, n) => { const act = () => send('jump', { index: n }); return h('div', { class: 'row' + (n === queue.at ? ' cur' : ''), tabindex: 0, role: 'button', 'aria-label': i.title, onclick: act, onkeydown: press(act) }, h('div', { class: 'art' }, img(i.art, 80)), h('div', { style: 'min-width:0' }, h('div', { class: 't' }, i.title), h('div', { class: 's' }, i.sub)), h('div', { class: 'd' }, i.dur, grabber(i.videoId))); }));
+    box.replaceChildren(...queue.items.map((i, n) => { const act = () => send('jump', { index: n }); return h('div', { class: 'row' + (n === queue.at ? ' cur' : ''), tabindex: 0, role: 'button', 'aria-label': i.title, onclick: act, onkeydown: press(act) }, h('div', { class: 'art' }, img(i.art, 80)), h('div', { style: 'min-width:0' }, h('div', { class: 't' }, i.title), h('div', { class: 's' }, i.sub)), h('div', { class: 'd' }, i.dur)); }));
     box.children[queue.at]?.scrollIntoView({ block: 'nearest' });
     return;
   }
