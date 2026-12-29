@@ -42,6 +42,7 @@ const ICONS = {
   keys: '<rect x="3.500" y="6.500" width="17" height="11" rx="2.500"/><path d="M7 10h.01M10.300 10h.01M13.700 10h.01M17 10h.01M8.500 14h7"/>',
   sliders: '<path d="M6 4v7M6 15v5M12 4v3M12 11v9M18 4v9M18 17v3M4 13h4M10 9h4M16 15h4"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3.500v2.700M12 17.800v2.700M3.500 12h2.700M17.800 12h2.700M6 6l1.900 1.900M16.100 16.100L18 18M18 6l-1.900 1.900M7.900 16.100L6 18"/>',
+  download: '<path d="M12 4v11M7 10.500l5 5 5-5M5 20h14"/>',
   mini: '<rect x="3.500" y="5" width="17" height="14" rx="2.500"/><rect class="f" x="11.500" y="12" width="6.500" height="4.500" rx="1"/>',
   min: '<path d="M5 12h14"/>', max: '<rect x="5.500" y="5.500" width="13" height="13" rx="2"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>',
 };
@@ -564,7 +565,7 @@ function eqPage() {
 }
 
 /* ---------- tray and mini player ---------- */
-const sendOptions = () => { $('[data-win=mini]').hidden = !prefs.miniEnabled; post({ op: 'options', options: { closeToTray: prefs.closeToTray, minToTray: prefs.minToTray, miniEnabled: prefs.miniEnabled, miniInTray: prefs.miniInTray, miniOnTop: prefs.miniOnTop, miniX: prefs.miniX, miniY: prefs.miniY } }); };
+const sendOptions = () => { $('[data-win=mini]').hidden = !prefs.miniEnabled; post({ op: 'options', options: { closeToTray: prefs.closeToTray, minToTray: prefs.minToTray, miniEnabled: prefs.miniEnabled, miniInTray: prefs.miniInTray, miniOnTop: prefs.miniOnTop, miniX: prefs.miniX, miniY: prefs.miniY, miniSize: prefs.miniSize } }); };
 let miniOpen = false, miniSave, copiedText = '';
 function settingsPage() {
   const opt = (k, name, note) => h('label', { class: 'opt' }, h('span', {}, name, h('small', {}, note)), h('input', { type: 'checkbox', checked: prefs[k], onchange: (e) => { prefs[k] = e.target.checked; save(); sendOptions(); if (k === 'openLyrics') { lyricCache.clear(); lyricsFor = ''; delete $('#s-lyrics').dataset.track; if (tab === 'lyrics') side(); } if (k === 'miniEnabled') { const y = $('#view').scrollTop; show(); $('#view').scrollTop = y; } } }));
@@ -577,6 +578,7 @@ function settingsPage() {
     ...(!prefs.miniEnabled ? [] : [
     opt('miniInTray', 'Показывать, когда клиент в трее', 'Маленькое плавающее окно с обложкой и кнопками'),
     opt('miniOnTop', 'Поверх всех окон', 'Мини-плеер не закрывают другие программы'),
+    h('div', { class: 'opt', style: 'cursor:default' }, h('span', {}, 'Размер', h('small', {}, 'Меняется и кнопкой на самом мини-плеере')), h('span', { class: 'sizes' }, [['s', 'Маленький'], ['m', 'Средний'], ['l', 'Большой']].map(([k, name]) => h('button', { class: (prefs.miniSize || 'm') === k ? 'pill main' : 'pill', onclick: () => { prefs.miniSize = k; save(); sendOptions(); show(); } }, name)))),
     h('div', { style: 'margin-top:18px' }, h('button', { class: 'pill main', onclick: () => post({ op: 'mini' }) }, icon('mini'), miniOpen ? 'Убрать мини-плеер' : 'Показать мини-плеер'))]),
     h('h2', {}, 'Тексты песен'),
     opt('openLyrics', 'Искать в LRCLIB', 'Открытая база с построчной синхронизацией. Туда уходят только название, исполнитель и длина трека'),
@@ -823,7 +825,7 @@ function onState(s) {
   $('#d-title').textContent = s.ad ? 'Реклама' : s.title || 'Ничего не играет';
   if (changed) $('#d-sub').replaceChildren(...(s.links?.length ? linked({ links: s.links, sub: s.sub }) : [s.sub]));
   setIcon($('#play'), s.playing ? 'pause' : 'play'); $('#play').classList.toggle('wait', s.buffering);
-  $('#like').classList.toggle('on', s.liked); $('#like').disabled = !logged || !s.id; $('#share').disabled = $('#addto').disabled = !s.id;
+  $('#like').classList.toggle('on', s.liked); $('#like').disabled = !logged || !s.id; $('#share').disabled = $('#addto').disabled = !s.id; $('#download').disabled = !s.id || !!s.ad;
   $('#shuffle').classList.toggle('on', s.shuffle);
   $('#repeat').classList.toggle('on', s.repeat !== 'NONE'); setIcon($('#repeat'), s.repeat === 'ONE' ? 'repeat1' : 'repeat');
   $('#seek').disabled = s.ad;
@@ -1044,6 +1046,10 @@ window.__vea = (m) => {
   else if (m.type === 'seek') { base = Math.max(0, Math.min((state.dur || 1) - 1, m.to)); stamp = performance.now(); tick(); send('seek', { to: base }); }
   else if (m.type === 'mini') { miniOpen = m.open; $('[data-win=mini]').classList.toggle('on', m.open); if (route?.settings) show(); }
   else if (m.type === 'minipos') { prefs.miniX = m.x; prefs.miniY = m.y; clearTimeout(miniSave); miniSave = setTimeout(save, 400); }
+  else if (m.type === 'minisize') { prefs.miniSize = m.size; save(); if (route?.settings) show(); }
+  else if (m.type === 'miniontop') { prefs.miniOnTop = m.on; save(); if (route?.settings) show(); }
+  else if (m.type === 'volume') setVolume(+m.to || 0);
+  else if (m.type === 'nodownload') toast('Сейчас нечего скачивать');
   else if (m.type === 'copied') toast(m.ok ? copiedText : 'Не удалось скопировать');
   else if (m.type === 'keys') { const was = taken.join(); if (!recording) taken = m.failed; if (route?.keys && !recording && was !== taken.join()) show(); }
   else if (m.type === 'spectrum') { bars = m.bars; drawEq?.(); }
@@ -1068,6 +1074,8 @@ for (const id of ['shuffle', 'prev', 'next', 'repeat', 'like']) $('#' + id).oncl
 $('#play').onclick = () => (state.id ? send('toggle') : toast('Сначала выбери трек'));
 $('#expand').onclick = () => stage(!staged);
 $('#addto').onclick = (e) => state.id && openPicker(e.currentTarget, { id: state.id, title: state.title });
+setIcon($('#download'), 'download');
+$('#download').onclick = () => post({ op: 'download' });
 $('#share').onclick = () => { copiedText = 'Скопировано: вставь в Discord'; post({ op: 'copy', text: `m!play https://www.youtube.com/watch?v=${state.id}` }); };
 $('#back').onclick = () => trail.length && go(trail.pop(), true);
 $('#site-back').onclick = () => site(false);

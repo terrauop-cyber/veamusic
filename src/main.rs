@@ -2,6 +2,7 @@
 //! VeaMusic: our own UI in one WebView2, the official YouTube Music page in a second,
 //! hidden one that does the actual playback. Rust owns the window, passes messages
 //! between the two and follows Vealo's theme.
+mod download;
 mod engine;
 mod hotkeys;
 mod instance;
@@ -19,11 +20,12 @@ use tao::{
     dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize},
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget},
+    monitor::MonitorHandle,
     platform::windows::{EventLoopBuilderExtWindows, IconExtWindows, WindowBuilderExtWindows, WindowExtWindows},
     window::{Icon, ResizeDirection, Window, WindowBuilder},
 };
 use tray_icon::{
-    menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
+    menu::{CheckMenuItem, ContextMenu, Menu, MenuEvent, MenuItem, PredefinedMenuItem},
     MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
 };
 use wry::{
@@ -40,6 +42,11 @@ const LOGIN: &str = "https://accounts.google.com/ServiceLogin?ltmpl=music&servic
 /// All views share one browser process, so they must all pass the same arguments.
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,\
 SpareRendererForSitePerProcess --autoplay-policy=no-user-gesture-required";
+/// The mini player's round, see-through corners need the graphics card: drawn by the processor
+/// they come out jagged. It therefore gets a browser process of its own, while it is open.
+fn mini_args() -> &'static str {
+    BROWSER_ARGS
+}
 /// Drawing on the graphics card costs a process of 80-150 MB. This UI is flat and mostly
 /// still, so the processor draws it unless the user asks for smoother animation.
 fn gpu_flag() -> PathBuf {
@@ -167,6 +174,8 @@ struct Options {
     mini_on_top: bool,
     mini_x: Option<i32>,
     mini_y: Option<i32>,
+    /// "s", "m" or "l"; anything else means medium.
+    mini_size: String,
 }
 
 /// The small floating player. It exists only while visible, so it costs nothing otherwise.
@@ -175,7 +184,67 @@ struct Mini {
     window: Window,
 }
 
-const MINI: LogicalSize<f64> = LogicalSize { width: 384.0, height: 124.0 };
+/// Buttons only, the usual card, or the card with volume and queue.
+fn mini_size(name: &str) -> LogicalSize<f64> {
+    let (width, height) = match name {
+        "s" => (220.0, 48.0),
+        "l" => (456.0, 714.0),
+        _ => (384.0, 124.0),
+    };
+    LogicalSize { width, height }
+}
+
+/// The size on this monitor: the large one gives way to a low screen.
+fn mini_on(name: &str, monitor: Option<&MonitorHandle>) -> PhysicalSize<u32> {
+    let mut size = mini_size(name);
+    let scale = monitor.map_or(1.0, |m| m.scale_factor());
+    if let Some(m) = monitor {
+        size.height = size.height.min(m.size().height as f64 / scale - 80.0);
+    }
+    size.to_physical(scale)
+}
+
+fn inside(at: i32, length: u32, start: i32, room: u32) -> i32 {
+    at.min(start + room as i32 - length as i32).max(start)
+}
+
+/// Right click on the mini player. A system menu, because the smallest size has no room
+/// for one inside the page. Choices arrive as tray messages.
+fn mini_menu(mini: &Mini, on_top: bool) {
+    let menu = Menu::new();
+    let _ = menu.append(&CheckMenuItem::with_id("ontop", "Поверх всех окон", true, on_top, None));
+    let _ = menu.append(&PredefinedMenuItem::separator());
+    let _ = menu.append(&MenuItem::with_id("mini", "Убрать мини-плеер", true, None));
+    // SAFETY: the handle belongs to the mini window, which outlives this call.
+    unsafe { menu.show_context_menu_for_hwnd(mini.window.hwnd(), None) };
+}
+
+/// Keeps the corner nearest to the screen's edge where it is, and the window on the screen.
+fn resize_mini(mini: &Mini, name: &str) {
+    let monitor = mini.window.current_monitor();
+    let new = mini_on(name, monitor.as_ref());
+    let old = mini.window.outer_size();
+    let at = mini.window.outer_position().ok();
+    mini.window.set_inner_size(new);
+    if let (Some(m), Some(p)) = (monitor, at) {
+        let (start, room) = (m.position(), m.size());
+        let far = |at: i32, len: u32, start: i32, room: u32| at + len as i32 / 2 > start + room as i32 / 2;
+        let x = if far(p.x, old.width, start.x, room.width) { p.x + old.width as i32 - new.width as i32 } else { p.x };
+        let y = if far(p.y, old.height, start.y, room.height) { p.y + old.height as i32 - new.height as i32 } else { p.y };
+        mini.window.set_outer_position(PhysicalPosition::new(
+            inside(x, new.width, start.x, room.width),
+            inside(y, new.height, start.y, room.height),
+        ));
+    }
+}
+
+/// Opens the current track's download page, unless it is an ad or nothing plays.
+fn download_current(state: &Value, ui: &WebView) {
+    let page = download::url(state["id"].as_str().unwrap_or_default()).filter(|_| state["ad"] != true);
+    if !page.is_some_and(|url| download::open(&url)) {
+        post(ui, &json!({"type": "nodownload"}));
+    }
+}
 
 #[link(name = "user32")]
 extern "system" {
@@ -198,6 +267,13 @@ fn round_corners(window: &Window) {
     dwm_set(window, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND);
 }
 
+/// The mini player draws its own corners; Windows must not round or outline them again.
+fn square_corners(window: &Window) {
+    const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+    const DWMWCP_DONOTROUND: u32 = 1;
+    dwm_set(window, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND);
+}
+
 /// Windows 11 outlines the active window in the accent colour; the mini player needs none.
 fn no_outline(window: &Window) {
     const DWMWA_BORDER_COLOR: u32 = 34;
@@ -216,7 +292,7 @@ fn open_mini(
 ) -> Option<Mini> {
     let window = WindowBuilder::new()
         .with_title("VeaMusic мини")
-        .with_inner_size(MINI)
+        .with_inner_size(mini_size(&options.mini_size))
         .with_resizable(false)
         .with_decorations(false)
         // No frame at all: on a window that cannot be resized it shows as a white border.
@@ -225,12 +301,13 @@ fn open_mini(
         .with_skip_taskbar(true)
         .with_focused(false)
         .with_window_icon(icon(32.0))
+        // See-through, so the page can draw its own, larger corners.
+        .with_transparent(true)
         .with_visible(false)
         .build(target)
         .ok()?;
-    round_corners(&window);
+    square_corners(&window);
     no_outline(&window);
-    let size = window.outer_size();
     let saved = options.mini_x.zip(options.mini_y).filter(|(x, y)| {
         // The monitor it was left on may be gone.
         target.available_monitors().any(|m| {
@@ -239,8 +316,11 @@ fn open_mini(
                 && (p.y..p.y + s.height as i32 - 40).contains(&(y + 20))
         })
     });
+    let primary = target.primary_monitor().or_else(|| target.available_monitors().next());
+    let size = mini_on(&options.mini_size, primary.as_ref());
+    window.set_inner_size(size);
     let place = saved.or_else(|| {
-        let m = target.primary_monitor().or_else(|| target.available_monitors().next())?;
+        let m = primary?;
         let gap = |v: f64| (v * m.scale_factor()) as i32;
         Some((
             m.position().x + m.size().width as i32 - size.width as i32 - gap(18.0),
@@ -249,14 +329,21 @@ fn open_mini(
     });
     if let Some((x, y)) = place {
         window.set_outer_position(PhysicalPosition::new(x, y));
+        // A large card left near an edge must not hang off the screen.
+        if let Some(m) = window.current_monitor() {
+            window.set_outer_position(PhysicalPosition::new(
+                inside(x, size.width, m.position().x, m.size().width),
+                inside(y, size.height, m.position().y, m.size().height),
+            ));
+        }
     }
     let view = WebViewBuilder::new_with_web_context(context)
         .with_custom_protocol("vea".into(), move |_, req| asset(req.uri().path(), &files))
         .with_url("vea://localhost/mini")
         .with_bounds(full(&window))
-        .with_background_color((20, 21, 26, 255))
+        .with_transparent(true)
         .with_focused(false)
-        .with_additional_browser_args(browser_args())
+        .with_additional_browser_args(mini_args())
         .with_navigation_handler(own_page)
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_ipc_handler(move |req: Request<String>| {
@@ -383,6 +470,8 @@ fn run() -> wry::Result<()> {
     round_corners(&window);
 
     let mut context = WebContext::new(Some(loader::data_dir()));
+    // One data folder can serve only one set of browser arguments.
+    let mut mini_context = WebContext::new(Some(loader::data_dir().join("mini")));
     let pictures = Arc::new(Mutex::new(Pictures::default()));
 
     let (proxy, files) = (events.create_proxy(), pictures.clone());
@@ -453,6 +542,7 @@ fn run() -> wry::Result<()> {
     let mut mini: Option<Mini> = None;
     let mut mini_pinned = false; // opened by hand, so it stays when the main window returns
     let mut state = Value::Null;
+    let mut queue = Value::Null;
     let mut look = Value::Null;
     let mixer = mixer::start();
 
@@ -525,6 +615,14 @@ fn run() -> wry::Result<()> {
                 "show" => act = Some(Act::Show),
                 "mini" => act = Some(Act::Mini),
                 "quit" => act = Some(Act::Quit),
+                "ontop" => {
+                    options.mini_on_top = !options.mini_on_top;
+                    if let Some(m) = &mini {
+                        m.window.set_always_on_top(options.mini_on_top);
+                    }
+                    // The UI keeps the settings, so it has to remember this one too.
+                    post(ui, &json!({"type": "miniontop", "on": options.mini_on_top}));
+                }
                 action => post(ui, &json!({"type": "hotkey", "action": action})),
             },
             Event::UserEvent(Msg::Mini(v)) => match v["op"].as_str().unwrap_or_default() {
@@ -532,6 +630,7 @@ fn run() -> wry::Result<()> {
                     if let Some(m) = &mini {
                         post(&m.view, &look);
                         post(&m.view, &state);
+                        post(&m.view, &queue);
                     }
                 }
                 "do" => post(ui, &json!({"type": "hotkey", "action": v["action"]})),
@@ -542,6 +641,23 @@ fn run() -> wry::Result<()> {
                 }
                 "seek" => post(ui, &json!({"type": "seek", "to": v["to"]})),
                 "show" => act = Some(Act::Show),
+                "size" => {
+                    if let Some(size @ ("s" | "m" | "l")) = v["size"].as_str() {
+                        options.mini_size = size.into();
+                        if let Some(m) = &mini {
+                            resize_mini(m, size);
+                        }
+                        post(ui, &json!({"type": "minisize", "size": size}));
+                    }
+                }
+                "volume" => post(ui, &json!({"type": "volume", "to": v["to"]})),
+                "jump" => post(player, &json!({"cmd": "jump", "index": v["index"]})),
+                "download" => download_current(&state, ui),
+                "menu" => {
+                    if let Some(m) = &mini {
+                        mini_menu(m, options.mini_on_top);
+                    }
+                }
                 "close" => act = mini.is_some().then_some(Act::Mini),
                 _ => {}
             },
@@ -579,6 +695,11 @@ fn run() -> wry::Result<()> {
                         post(&m.view, &v);
                     }
                     state = v;
+                } else if v["type"] == "queue" {
+                    if let Some(m) = &mini {
+                        post(&m.view, &v);
+                    }
+                    queue = v;
                 }
             }
             Event::UserEvent(Msg::Ui(v)) => match v["op"].as_str().unwrap_or_default() {
@@ -625,13 +746,18 @@ fn run() -> wry::Result<()> {
                     let ok = hotkeys::copy(v["text"].as_str().unwrap_or_default());
                     post(ui, &json!({"type": "copied", "ok": ok}));
                 }
+                "download" => download_current(&state, ui),
                 "options" => {
+                    let size = options.mini_size.clone();
                     options = serde_json::from_value(v["options"].clone()).unwrap_or_default();
                     if let Some(item) = &tray_mini {
                         item.set_enabled(options.mini_enabled);
                     }
                     if let Some(m) = &mini {
                         m.window.set_always_on_top(options.mini_on_top);
+                        if size != options.mini_size {
+                            resize_mini(m, &options.mini_size);
+                        }
                         if !options.mini_enabled {
                             act = Some(Act::Mini);
                         }
@@ -699,13 +825,13 @@ fn run() -> wry::Result<()> {
                     save_memory(ui, true);
                 }
                 if options.mini_enabled && options.mini_in_tray && mini.is_none() {
-                    mini = open_mini(target, &mut context, mini_proxy.clone(), pictures.clone(), &options);
+                    mini = open_mini(target, &mut mini_context, mini_proxy.clone(), pictures.clone(), &options);
                 }
             }
             Some(Act::Mini) => {
                 mini_pinned = options.mini_enabled && mini.is_none();
                 mini = if mini_pinned {
-                    open_mini(target, &mut context, mini_proxy.clone(), pictures.clone(), &options)
+                    open_mini(target, &mut mini_context, mini_proxy.clone(), pictures.clone(), &options)
                 } else {
                     None
                 };

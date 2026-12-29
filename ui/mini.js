@@ -37,12 +37,35 @@ function paintCover(url) {
   art.src = sized(url, 240);
   glow.src = sized(url, 60);
 }
+const paintVolume = (v) => { $('#vol').value = v; $('#vol').style.setProperty('--p', v + '%'); };
+function paintQueue({ items = [], at }) {
+  const rows = items.map((item, n) => {
+    const row = document.createElement('button'), art = document.createElement('img');
+    row.className = n === at ? 'row cur' : 'row';
+    art.alt = ''; art.loading = 'lazy'; if (item.art) art.src = sized(item.art, 80);
+    const text = (cls, value) => Object.assign(document.createElement('span'), { className: cls, textContent: value || '' });
+    row.append(art, text('t', item.title), text('s', item.sub), text('d', item.dur));
+    row.onclick = () => post({ op: 'jump', index: n });
+    return row;
+  });
+  $('#queue').replaceChildren(...(rows.length ? rows : [Object.assign(document.createElement('p'), { textContent: 'Очередь пуста' })]));
+  showCurrent();
+}
+function showCurrent() {
+  const box = $('#queue'), cur = box.querySelector('.cur');
+  if (cur) box.scrollTop += cur.getBoundingClientRect().top - box.getBoundingClientRect().top;
+}
+// Which of the three sizes the window has now: s, m or l.
+const nextSize = () => (innerHeight < 60 ? 'm' : innerHeight > 300 ? 's' : 'l');
 window.__vea = (m) => {
   if (m?.type === 'look') for (const [k, v] of Object.entries(m.vars || {})) document.documentElement.style.setProperty(k, v);
+  if (m?.type === 'queue') paintQueue(m);
   if (m?.type !== 'state') return;
   if (m.art !== state.art) paintCover(m.art);
   if (hint && m.volume !== state.volume) $('#sub').textContent = `Громкость ${Math.round(m.volume)}%`;
   state = m; stamp = performance.now();
+  $('#download').disabled = m.ad || !m.id;
+  if (document.activeElement !== $('#vol')) paintVolume(m.volume ?? 100);
   const title = m.ad ? 'Реклама' : m.title || 'Ничего не играет';
   if (title !== shownTitle) { shownTitle = title; $('#title span').textContent = title; $('#title').title = title; measure(); }
   subtitle();
@@ -62,19 +85,52 @@ document.querySelectorAll('[data-do]').forEach((b) => {
 });
 $('#seek').oninput = (e) => { dragging = true; fill(+e.target.value); $('#t0').textContent = time((e.target.value / 1000) * state.dur); };
 $('#seek').onchange = (e) => { dragging = false; state.t = (e.target.value / 1000) * (state.dur || 0); stamp = performance.now(); post({ op: 'seek', to: state.t }); };
-$('#open').onclick = $('#cover').onclick = () => post({ op: 'show' });
+$('#open').onclick = () => post({ op: 'show' });
+$('#cover').onclick = (e) => { if (!onEdge(e)) post({ op: 'show' }); };
 $('#close').onclick = () => post({ op: 'close' });
+$('#size').onclick = () => post({ op: 'size', size: nextSize() });
+$('#download').onclick = () => post({ op: 'download' });
+$('#vol').oninput = (e) => { paintVolume(+e.target.value); post({ op: 'volume', to: +e.target.value }); };
+$('#vol').onchange = (e) => e.target.blur();
+addEventListener('resize', () => { measure(); showCurrent(); });
+// Holding an edge or a corner and pulling steps through the three sizes.
+const EDGE = 12, PULL = 50, SIZES = ['s', 'm', 'l'];
+let grab = null;
+const edgeAt = (e) => (e.target.closest('button,input,#queue') ? null : {
+  x: e.clientX < EDGE ? -1 : e.clientX > innerWidth - EDGE ? 1 : 0,
+  y: e.clientY < EDGE ? -1 : e.clientY > innerHeight - EDGE ? 1 : 0,
+});
+const onEdge = (e) => { const at = edgeAt(e); return at && (at.x || at.y) ? at : null; };
+const arrows = ({ x, y }) => (x && y ? (x === y ? 'nwse-resize' : 'nesw-resize') : x ? 'ew-resize' : 'ns-resize');
+addEventListener('pointerdown', (e) => {
+  const at = e.button === 0 && onEdge(e);
+  if (!at) return;
+  const size = innerHeight < 60 ? 0 : innerHeight > 300 ? 2 : 1;
+  grab = { ...at, size, sx: e.screenX, sy: e.screenY };
+  // Keeps the events coming while the pointer is outside the window.
+  document.documentElement.setPointerCapture(e.pointerId);
+});
+addEventListener('pointermove', (e) => {
+  if (!grab) { const at = onEdge(e); document.documentElement.style.cursor = at ? arrows(at) : ''; return; }
+  const out = grab.x * (e.screenX - grab.sx) + grab.y * (e.screenY - grab.sy);
+  const size = grab.size + (out > PULL ? 1 : out < -PULL ? -1 : 0);
+  if (size === grab.size || !SIZES[size]) return;
+  Object.assign(grab, { size, sx: e.screenX, sy: e.screenY });
+  post({ op: 'size', size: SIZES[size] });
+});
+for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => { grab = null; });
 addEventListener('mousedown', (e) => {
-  if (e.button !== 0 || e.target.closest('button,input,#cover')) return;
+  if (e.button !== 0 || onEdge(e) || e.target.closest('button,input,#cover,#queue')) return;
   post({ op: e.detail === 2 ? 'show' : 'drag' });
 });
 addEventListener('wheel', (e) => {
+  if (e.target.closest('#queue')) return;
   wheel -= e.deltaMode ? e.deltaY * 33 : e.deltaY;
   for (; Math.abs(wheel) >= 100; wheel -= Math.sign(wheel) * 100) act(wheel > 0 ? 'volup' : 'voldown');
   clearTimeout(hint); hint = setTimeout(() => { hint = 0; subtitle(); }, 1300);
   $('#sub').textContent = `Громкость ${Math.round(state.volume ?? 100)}%`;
 });
 addEventListener('keydown', (e) => { if (e.code === 'Space' && e.target.tagName !== 'BUTTON') { e.preventDefault(); $('#play').click(); } });
-addEventListener('contextmenu', (e) => e.preventDefault());
+addEventListener('contextmenu', (e) => { e.preventDefault(); post({ op: 'menu' }); });
 face(false);
 post({ op: 'ready' });

@@ -26,3 +26,80 @@ svg{width:20px;height:20px;fill:currentColor;display:block}.line{fill:none;strok
 #seek::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:linear-gradient(90deg,var(--accent) var(--p),var(--line) var(--p));transition:height .12s}#seek:hover::-webkit-slider-runnable-track,#seek:focus-visible::-webkit-slider-runnable-track{height:6px}
 #seek::-webkit-slider-thumb{appearance:none;width:12px;height:12px;margin-top:-3px;border-radius:50%;background:var(--accent);opacity:0;transition:opacity .12s}#seek:hover::-webkit-slider-thumb,#seek:focus-visible::-webkit-slider-thumb{opacity:1}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* ---- Тест-дизайн: как карточка плеера в баре Smooth.
+   Цвета свои (--sm-*): тема из основного окна ("look") их не перекрашивает. ---- */
+:root{--sm-bg:#17121f;--sm-fg:#f5f3f4;--sm-muted:#b4a9ac;--sm-track:rgba(255,255,255,.14);--sm-accent:#f27e7c}
+html,body{background:transparent}
+body{color:var(--sm-fg)}
+#card{background:var(--sm-bg);padding:14px 14px 9px 124px;border-radius:26px}
+/* Карточка окрашивается в цвет обложки */
+#glow{inset:-60px;width:calc(100% + 120px);height:calc(100% + 120px);filter:blur(42px) saturate(1.6)}
+#shade{background:var(--sm-bg);opacity:.76}
+#cover{inset:14px auto 14px 14px;width:96px;z-index:0;border-radius:12px;overflow:hidden;-webkit-mask-image:none;background:rgba(255,255,255,.07);color:var(--sm-muted)}
+#art{position:absolute;inset:0;width:100%;height:100%;min-height:0}
+/* Название, полоса, под ней время по краям и кнопки по центру */
+section{display:grid;grid-template-columns:40px 1fr 40px;grid-template-rows:19px 17px 1fr 32px;align-items:center}
+#title{grid-area:1/1/2/4;font:600 14px/19px "Segoe UI Variable Display","Segoe UI",sans-serif;margin-right:56px}
+#sub{grid-area:2/1/3/4;color:var(--sm-muted);font-size:12px;margin-right:56px}
+#time{display:contents}
+#seek{grid-area:3/1/4/4;width:100%;margin:0}
+#t0,#t1{grid-row:4;font-size:11px;color:var(--sm-muted);font-variant-numeric:tabular-nums}
+#t0{grid-column:1}#t1{grid-column:3;text-align:right}
+#controls{grid-area:4/2/5/3;margin:0;justify-content:center;gap:18px}
+button{color:var(--sm-fg);width:28px;height:28px}
+button:hover{background:rgba(255,255,255,.12);transform:none}
+button:active{transform:scale(.92)}
+button:focus-visible{outline-color:var(--sm-accent)}
+[data-do="prev"],[data-do="next"]{color:#cfc6c8}
+#play,#play:hover{width:32px;height:32px;margin:0;background:#f7f5f8;color:#111014}
+#play svg{width:19px;height:19px}
+#like,#open{position:absolute;top:11px;width:26px;height:26px;color:var(--sm-muted)}
+#like{right:38px}#open{right:10px}
+#like svg,#open svg{width:17px;height:17px}
+#like.on{color:var(--sm-accent)}
+#close{top:8px;right:auto;left:8px;z-index:2;width:20px;height:20px;background:rgba(15,12,20,.78);color:var(--sm-fg)}
+#close svg{width:12px;height:12px}
+#seek::-webkit-slider-runnable-track,#seek:hover::-webkit-slider-runnable-track,#seek:focus-visible::-webkit-slider-runnable-track{height:4px;background:linear-gradient(90deg,var(--sm-accent) var(--p),var(--sm-track) var(--p))}
+#seek::-webkit-slider-thumb{width:10px;height:10px;margin-top:-3px;background:var(--sm-accent);opacity:1}
+#seek:disabled::-webkit-slider-thumb{opacity:0}
+/* Блик по кромке, как у панели Smooth: сверху ярче, снизу слабее */
+#card::after{content:"";position:absolute;inset:0;z-index:3;border-radius:26px;padding:1px;pointer-events:none;background:linear-gradient(rgba(255,255,255,.14),rgba(255,255,255,.11) 50%,rgba(255,255,255,.05));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor}
+/* ---- Три размера: выбираются по высоте окна ---- */
+#controls{gap:8px}
+#download{color:var(--sm-muted)}
+#like,#open{position:static}
+#open,#size{position:absolute;top:11px;width:26px;height:26px;color:var(--sm-muted)}
+#open{right:10px}#size{right:38px;z-index:2}
+#size svg{width:16px;height:16px}
+#like,#download{width:28px;height:28px}
+#extra{display:none}
+@media (min-height:300px){
+  #card{padding-bottom:0}
+  section{height:101px}
+  #cover{bottom:auto;height:96px}
+  #extra{display:flex;flex-direction:column;position:absolute;top:122px;left:14px;right:14px;bottom:14px}
+  #volume{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:18px;background:rgba(255,255,255,.07);color:var(--sm-muted)}
+  #volume svg{width:18px;height:18px;flex:none}
+  #vol{--p:100%;appearance:none;flex:1;min-width:0;height:16px;background:none;cursor:pointer}
+  #vol::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:linear-gradient(90deg,var(--sm-accent) var(--p),var(--sm-track) var(--p))}
+  #vol::-webkit-slider-thumb{appearance:none;width:10px;height:10px;margin-top:-3px;border-radius:50%;background:var(--sm-accent)}
+  #extra h2{font-size:12px;font-weight:600;color:var(--sm-muted);margin:14px 4px 6px}
+  #queue{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:2px}
+  #queue::-webkit-scrollbar{width:0}
+  #queue p{color:var(--sm-muted);padding:4px}
+  #queue .row{flex:none;width:100%;height:48px;border-radius:14px;display:grid;grid-template-columns:36px minmax(0,1fr) auto;grid-template-rows:17px 16px;column-gap:10px;align-content:center;align-items:center;justify-items:start;padding:0 10px;text-align:left}
+  #queue .row:hover{background:rgba(255,255,255,.08)}#queue .row:active{transform:none}
+  #queue .row.cur{background:rgba(255,255,255,.13)}
+  #queue img{grid-area:1/1/3/2;width:36px;height:36px;border-radius:8px;object-fit:cover;background:rgba(255,255,255,.07)}
+  #queue span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:100%}
+  #queue .t{grid-area:1/2;font-size:13px}#queue .s{grid-area:2/2;font-size:11.5px;color:var(--sm-muted)}
+  #queue .d{grid-area:1/3/3/4;font-size:11px;color:var(--sm-muted)}
+}
+@media (max-height:60px){
+  #card{padding:0;border-radius:24px}#card::after{border-radius:24px}
+  #glow,#shade,#cover,#title,#sub,#time,#like,#open,#download,#close{display:none}
+  section{display:flex;align-items:center;justify-content:center;padding-right:24px}
+  #controls{margin:0;gap:12px}
+  #size{top:11px;right:14px}
+}
