@@ -460,7 +460,7 @@ function sendSound() {
   const now = soundNow(), sing = singing && prefs.voice.mute;
   const s = sing ? { ...(now.on ? now : { ...SOUND, speed: now.speed, pitch: now.pitch }), on: true, karaoke: true } : now, at = response(s);
   const top = Math.max(0, ...Array.from({ length: 60 }, (_, i) => at(25 * 720 ** (i / 59))));
-  forward({ cmd: 'sound', ...s, gains: filtersFor(s.gains), pre: s.pre - (s.auto ? top / 2 : 0) });
+  forward({ cmd: 'sound', listen: !!singing, ...s, gains: filtersFor(s.gains), pre: s.pre - (s.auto ? top / 2 : 0) });
 }
 function setSound(change, keepName) {
   const next = { ...soundNow(), ...change };
@@ -986,6 +986,30 @@ function followLyrics(t, jump) {
 const VOICE = { volume: 1, echo: 0.3, device: '', speakers: false, mute: true };
 prefs.voice = { ...VOICE, ...prefs.voice };
 let singing = null, singBusy = false;
+// The note in a piece of sound, as a MIDI number with fractions, or null for speech noise and
+// silence. YIN: finds the delay after which the wave repeats itself best.
+function notePitch(wave, rate) {
+  let loud = 0;
+  for (const v of wave) loud += v * v;
+  if (Math.sqrt(loud / wave.length) < 0.004) return null;
+  const step = rate > 30000 ? 2 : 1, r = rate / step, n = Math.floor(wave.length / step), x = new Float32Array(n);
+  for (let i = 0; i < n; i++) x[i] = step === 2 ? (wave[2 * i] + wave[2 * i + 1]) / 2 : wave[i];
+  const long = Math.min(Math.floor(r / 75), n >> 1), short = Math.floor(r / 1050), span = n - long, d = new Float32Array(long + 1);
+  let sum = 0;
+  d[0] = 1;
+  for (let t = 1; t <= long; t++) {
+    let e = 0;
+    for (let i = 0; i < span; i++) { const k = x[i] - x[i + t]; e += k * k; }
+    sum += e; d[t] = sum ? (e * t) / sum : 1;
+  }
+  for (let t = Math.max(2, short); t < long; t++) {
+    if (d[t] > 0.16) continue;
+    while (t + 1 < long && d[t + 1] < d[t]) t++;
+    const a = d[t - 1], b = d[t], c = d[t + 1], fine = t + (a - c) / (2 * (a - 2 * b + c) || 1);
+    return 69 + 12 * Math.log2(r / fine / 440);
+  }
+  return null;
+}
 function buildVoice(stream) {
   const ctx = new AudioContext({ latencyHint: 0 }), v = { ctx, stream };
   const gain = (x) => { const n = ctx.createGain(); n.gain.value = x; return n; };
@@ -993,11 +1017,12 @@ function buildVoice(stream) {
   const low = ctx.createBiquadFilter(); low.type = 'highpass'; low.frequency.value = 95; // hum and breath
   const even = ctx.createDynamicsCompressor();
   even.threshold.value = -26; even.ratio.value = 3; even.attack.value = 0.004; even.release.value = 0.2;
-  v.volume = gain(0); v.meter = ctx.createAnalyser(); v.meter.fftSize = 512;
+  v.volume = gain(0);
   const end = gain(1), limit = ctx.createDynamicsCompressor();
   limit.threshold.value = -4; limit.knee.value = 0; limit.ratio.value = 20; limit.attack.value = 0.002; limit.release.value = 0.1;
-  line(ctx.createMediaStreamSource(stream), low, even, v.volume, end, limit, gain(0.8), ctx.destination);
-  v.volume.connect(v.meter);
+  const input = ctx.createMediaStreamSource(stream);
+  v.raw = ctx.createAnalyser(); v.raw.fftSize = 8192; input.connect(v.raw); // the microphone itself, before any slider
+  line(input, low, even, v.volume, end, limit, gain(0.8), ctx.destination);
   // Two quiet repeats that get darker, like a small stage.
   v.echo = gain(0);
   const wait = ctx.createDelay(1), back = gain(0.34), dark = ctx.createBiquadFilter();
@@ -1018,7 +1043,7 @@ async function startSinging() {
     const { device, speakers } = prefs.voice;
     // Cleaning adds delay and eats singing, so only without headphones, where it stops the howling.
     const stream = await navigator.mediaDevices.getUserMedia({ audio: {
-      ...(device ? { deviceId: { ideal: device } } : {}), channelCount: 1, latency: 0,
+      ...(device ? { deviceId: { ideal: device } } : {}), channelCount: 1,
       echoCancellation: speakers, noiseSuppression: speakers, autoGainControl: false,
     } });
     if (!staged) return stream.getTracks().forEach((t) => t.stop()); // left the screen meanwhile
@@ -1026,13 +1051,14 @@ async function startSinging() {
     stream.getAudioTracks()[0].onended = () => { stopSinging(); toast('Микрофон отключился'); };
     await singing.ctx.resume();
     singing.inputs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' && d.deviceId !== 'communications');
-    tuneVoice(); sendSound();
+    resetScore(); tuneVoice(); sendSound();
   } catch (e) {
     toast({ NotAllowedError: 'Windows не даёт микрофон: Параметры → Конфиденциальность → Микрофон', NotFoundError: 'Микрофон не найден', NotReadableError: 'Микрофон занят другой программой' }[e.name] || 'Микрофон не включился: ' + e.message);
   } finally { singBusy = false; paintSing(); }
 }
 function stopSinging(quiet) {
   if (!singing) return;
+  if (!quiet) { const r = scoreText(); if (r) toast(r); }
   singing.stream.getTracks().forEach((t) => { t.onended = null; t.stop(); });
   singing.ctx.close(); clearInterval(singing.timer); singing = null;
   sendSound(); if (!quiet) paintSing();
@@ -1053,16 +1079,133 @@ function paintSing() {
     singing.inputs.map((d) => h('option', { value: d.deviceId, selected: d.deviceId === singing.stream.getAudioTracks()[0].getSettings().deviceId }, d.label || 'Микрофон')));
   const level = h('i', {});
   const delay = Math.round(((singing.ctx.baseLatency || 0) + (singing.ctx.outputLatency || 0)) * 1000);
-  box.replaceChildren(h('div', { class: 'row1' }, main, h('div', { class: 'level', title: 'Уровень микрофона' }, level)),
+  const graph = h('canvas', { class: 'notes', 'aria-hidden': 'true' }), verdict = h('b', {}), tally = h('span', { class: 's' }), hint = h('div', { class: 'hint', hidden: true });
+  box.replaceChildren(graph, h('div', { class: 'verdict' }, verdict, tally), h('div', { class: 'row1' }, main, h('div', { class: 'level', title: 'Уровень микрофона' }, level)), hint,
     slide('volume', 'Голос', 250), slide('echo', 'Эхо', 100), pick,
     check('mute', 'Убрать голос из песни', sendSound), check('speakers', 'Я без наушников', startSinging),
     h('p', { class: 's' }, prefs.voice.speakers ? 'Чистим звук от свиста, поэтому голос чуть запаздывает.' : 'Надень наушники: с колонками микрофон начнёт свистеть.', delay > 70 ? ` Задержка вывода около ${delay} мс, с проводными наушниками будет меньше.` : ''));
-  const data = new Float32Array(512), mine = singing;
-  clearInterval(mine.timer);
-  mine.timer = setInterval(() => {
-    mine.meter.getFloatTimeDomainData(data);
-    level.style.width = Math.min(100, Math.sqrt(Math.max(...data.map(Math.abs))) * 105) + '%';
-  }, 80);
+  clearInterval(singing.timer);
+  Object.assign(singing, { graph, verdict, tally, hint, level, shown: 0, quiet: Date.now() });
+  singing.timer = setInterval(listen, 80);
+  listen();
+}
+/* ---------- singing: is it the right note, at the right time? ---------- */
+const NOTES = ['До', 'До♯', 'Ре', 'Ре♯', 'Ми', 'Фа', 'Фа♯', 'Соль', 'Соль♯', 'Ля', 'Ля♯', 'Си'];
+let score = null, tune = []; // tune: what the song seemed to sing in the last half second
+function resetScore() {
+  tune = [];
+  score = { track: state.id, hits: 0, judged: 0, lines: new Map(), trail: [] };
+  document.querySelectorAll('.line').forEach((r) => r.classList.remove('sang', 'partly', 'missed'));
+}
+function onMelody(guess) { if (guess) tune.push({ at: performance.now(), ...guess }); }
+// Distance to the nearest octave of a note, -6 to 6: men and women sing the same tune apart.
+const away = (a, b) => ((((a - b) % 12) + 18) % 12) - 6;
+function activeLine(t) {
+  const v = [...lyricViews].find((x) => x.box.id === 's-lyrics');
+  if (!v) return null;
+  const at = v.lines.findLastIndex((l) => l.t <= t + 0.2), l = v.lines[at];
+  if (!l?.text) return { v, at: -1 };
+  // A line is sung for about as long as its words take, not until the next one starts.
+  const end = Math.min(v.lines[at + 1]?.t ?? Infinity, l.t + 1.2 + l.text.split(/\s+/).length * 0.5);
+  return { v, at: t <= end ? at : -1 };
+}
+function listen() {
+  const me = singing;
+  if (!me) return;
+  if (score.track !== state.id) resetScore();
+  const data = me.data ||= new Float32Array(me.raw.fftSize), clock = performance.now();
+  me.raw.getFloatTimeDomainData(data);
+  let top = 0;
+  for (const x of data) top = Math.max(top, Math.abs(x));
+  me.shown = Math.max(Math.sqrt(top), me.shown * 0.8);
+  me.level.style.width = Math.min(100, me.shown * 110) + '%';
+
+  // A voice is what stands out from the room's own noise.
+  me.noise = Math.min(top, (me.noise ?? top) * 1.01 + 0.00002);
+  const loud = top > Math.max(0.012, me.noise * 3);
+  if (top > 0.002) { me.quiet = Date.now(); me.hint.hidden = true; }
+  else if (Date.now() - me.quiet > 3000 && me.hint.hidden) {
+    me.hint.hidden = false;
+    me.hint.replaceChildren(top ? 'Микрофон почти не слышно.' : 'Микрофон отдаёт полную тишину. Проверь кнопку отключения на гарнитуре.', h('button', { class: 'pill', onclick: findMic }, 'Найти мой микрофон'));
+  }
+
+  if (state.playing && !state.ad) forward({ cmd: 'melody' });
+  tune = tune.filter((g) => clock - g.at < 480);
+  const mine = loud ? notePitch(data.subarray(data.length - 2048), me.ctx.sampleRate) : null;
+  const song = tune.at(-1), t = now(), line = activeLine(t), inLine = !line || line.at >= 0;
+  const sureOf = tune.filter((g) => g.sure >= (line ? 0.3 : 0.55));
+  let verdict = null;
+  if (state.playing && !state.ad && inLine && mine !== null && sureOf.length) {
+    const gaps = sureOf.flatMap((g) => [g.note, ...g.also].map((n) => away(mine, n))), near = gaps.reduce((a, b) => (Math.abs(b) < Math.abs(a) ? b : a));
+    verdict = Math.abs(near) <= 0.8 ? 'hit' : away(mine, sureOf.at(-1).note) > 0 ? 'high' : 'low';
+    score.judged++; if (verdict === 'hit') score.hits++;
+  }
+  if (line && line.at >= 0 && state.playing) {
+    const l = score.lines.get(line.at) || { all: 0, sung: 0, done: false };
+    l.all++; if (loud) l.sung++;
+    score.lines.set(line.at, l);
+  }
+  for (const [at, l] of score.lines) if (!l.done && at !== line?.at) {
+    l.done = true; l.part = l.sung / l.all;
+    line?.v.rows[at]?.classList.add(l.part >= 0.45 ? 'sang' : l.part >= 0.18 ? 'partly' : 'missed');
+  }
+  const mean = song && song.sure >= 0.3 && inLine ? song.note : null;
+  score.trail.push({ at: clock, song: mean, mine, verdict });
+  score.trail = score.trail.filter((p) => clock - p.at < 6000);
+  const name = mine === null ? '' : NOTES[((Math.round(mine) % 12) + 12) % 12];
+  me.verdict.textContent = verdict === 'hit' ? `${name}: попал` : verdict === 'high' ? `${name}: возьми ниже` : verdict === 'low' ? `${name}: возьми выше` : name || (line && line.at < 0 ? 'Пауза' : 'Пой');
+  me.verdict.className = verdict === 'hit' ? 'good' : verdict ? 'bad' : '';
+  me.tally.textContent = scoreText();
+  drawNotes(me.graph, clock);
+}
+function scoreText() {
+  if (!score) return '';
+  const done = [...score.lines.values()].filter((l) => l.done), sung = done.filter((l) => l.part >= 0.45).length;
+  return [score.judged > 12 && `Ноты ${Math.round((score.hits / score.judged) * 100)}%`, done.length && `Строки ${sung} из ${done.length}`].filter(Boolean).join(' · ');
+}
+function drawNotes(canvas, clock) {
+  const W = canvas.clientWidth, H = canvas.clientHeight, x = canvas.getContext('2d'), dpr = devicePixelRatio;
+  if (!W) return;
+  if (canvas.width !== Math.round(W * dpr)) { canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); }
+  x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, W, H);
+  const css = getComputedStyle(document.documentElement), ink = (k) => css.getPropertyValue(k).trim(), known = score.trail.filter((p) => p.song !== null || p.mine !== null);
+  const sorted = known.map((p) => p.song ?? p.mine).sort((a, b) => a - b), goal = sorted.length ? sorted[sorted.length >> 1] : 60;
+  score.centre = score.centre === undefined ? goal : score.centre + (goal - score.centre) * 0.06;
+  const y = (n) => H / 2 - ((n - score.centre) / 9) * (H / 2 - 6), px = (at) => W - 8 - ((clock - at) / 6000) * (W - 8);
+  x.strokeStyle = ink('--line'); x.lineWidth = 1;
+  for (let k = -8; k <= 8; k += 4) { x.beginPath(); x.moveTo(0, H / 2 + (k / 9) * (H / 2 - 6)); x.lineTo(W, H / 2 + (k / 9) * (H / 2 - 6)); x.stroke(); }
+  const step = (80 / 6000) * W + 1.5;
+  x.fillStyle = ink('--dim'); x.globalAlpha = 0.5;
+  for (const p of score.trail) if (p.song !== null) x.fillRect(px(p.at) - step, y(p.song) - 5, step, 10);
+  x.globalAlpha = 1;
+  for (const p of score.trail) if (p.mine !== null) {
+    // Shown in the song's octave, whichever one is really sung.
+    const n = (p.song ?? score.centre) + away(p.mine, p.song ?? score.centre);
+    x.fillStyle = p.verdict === 'hit' ? '#4fd18b' : p.verdict ? '#ff7a7f' : ink('--fg');
+    x.beginPath(); x.arc(px(p.at) - step / 2, Math.max(4, Math.min(H - 4, y(n))), 3.2, 0, 7); x.fill();
+  }
+}
+// Opens every microphone for three seconds and keeps the one that hears the most.
+async function findMic() {
+  if (!singing || singBusy) return;
+  const inputs = singing.inputs.filter((d) => d.deviceId !== 'default'), ctx = new AudioContext();
+  toast('Скажи что-нибудь: слушаю все микрофоны');
+  const heard = await Promise.all(inputs.map(async (d) => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: d.deviceId }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      const ear = ctx.createAnalyser(), wave = new Float32Array(ear.fftSize = 4096); ctx.createMediaStreamSource(stream).connect(ear);
+      let top = 0;
+      for (let n = 0; n < 38; n++) { await new Promise((r) => setTimeout(r, 80)); ear.getFloatTimeDomainData(wave); top = Math.max(top, ...wave.map(Math.abs)); }
+      stream.getTracks().forEach((t) => t.stop());
+      return { d, top };
+    } catch { return { d, top: 0 }; }
+  }));
+  ctx.close();
+  const best = heard.sort((a, b) => b.top - a.top)[0];
+  if (!singing) return;
+  if (!best || best.top < 0.004) return toast('Ни один микрофон ничего не услышал. Проверь, что он не выключен');
+  prefs.voice = { ...prefs.voice, device: best.d.deviceId }; save();
+  await startSinging(); toast('Нашёл: ' + (best.d.label || 'микрофон'));
 }
 
 /* ---------- the track on the whole window ---------- */
@@ -1079,7 +1222,15 @@ function paintStage() {
   const pic = $('#s-art img'), url = state.art || '';
   if (pic.dataset.u !== url) {
     pic.dataset.u = url;
-    for (const [e, n] of [[pic, 720], [$('#s-back'), 40]]) url ? (e.src = sized(url, n)) : e.removeAttribute('src');
+    url ? (pic.src = sized(url, 720)) : pic.removeAttribute('src');
+    // Blurred once into a tiny picture: a live blur would be redone whenever a line moves.
+    const back = $('#s-back').getContext('2d');
+    back.clearRect(0, 0, 96, 60);
+    if (url) {
+      const i = new Image();
+      i.onload = () => { if (pic.dataset.u === url) { back.filter = 'blur(5px) saturate(1.3)'; back.drawImage(i, -6, -24, 108, 108); } };
+      i.src = sized(url, 120);
+    }
   }
   const box = $('#s-lyrics');
   if (!state.id) box.replaceChildren(empty('Включи трек', 'Здесь появятся обложка и текст.'));
@@ -1135,6 +1286,7 @@ window.__vea = (m) => {
   else if (m.type === 'minipos') { prefs.miniX = m.x; prefs.miniY = m.y; clearTimeout(miniSave); miniSave = setTimeout(save, 400); }
   else if (m.type === 'copied') toast(m.ok ? copiedText : 'Не удалось скопировать');
   else if (m.type === 'keys') { const was = taken.join(); if (!recording) taken = m.failed; if (route?.keys && !recording && was !== taken.join()) show(); }
+  else if (m.type === 'melody') onMelody(m.guess);
   else if (m.type === 'spectrum') { bars = m.bars; drawEq?.(); }
   else if (m.type === 'focus') { focused = m.on; effects.focus(m.on); }
   else if (m.type === 'ready') {

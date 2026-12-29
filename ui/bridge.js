@@ -331,13 +331,14 @@
     jump: ({ index }) => store().dispatch({ type: 'SET_INDEX', payload: index }),
     sound: (v) => {
       sound = {
-        on: !!v.on, karaoke: !!v.karaoke, level: !!v.level, pitch: v.pitch !== false,
+        on: !!v.on, listen: !!v.listen, karaoke: !!v.karaoke, level: !!v.level, pitch: v.pitch !== false,
         pre: num(v.pre, -40, 15), gains: BANDS.map((_, n) => num(v.gains?.[n], -30, 30)),
         bass: num(v.bass, 0, 15), air: num(v.air, 0, 15), width: num(v.width, 0, 2, 1),
         balance: num(v.balance, -1, 1), reverb: num(v.reverb, 0, 1), speed: num(v.speed, 0.5, 2, 1),
       };
       applySound();
     },
+    melody: () => send({ type: 'melody', guess: melody() }),
     spectrum: () => send({ type: 'spectrum', bars: spectrum() }),
     shown: ({ on }) => { document.documentElement.toggleAttribute('data-vea-shown', on); },
     hello: () => { sentQueue = sentState = ''; },
@@ -347,7 +348,7 @@
 
   // Everything arrives ready to use from the interface; see SOUND there for the meaning.
   const BANDS = [31, 63, 87, 125, 175, 250, 350, 500, 700, 1000, 1400, 2000, 2800, 4000, 5600, 8000, 11200, 16000];
-  let sound = { on: false, speed: 1, pitch: true };
+  let sound = { on: false, listen: false, speed: 1, pitch: true };
   let audio = null; // built on first use: a page that never needs it keeps the plain path
   const sources = new WeakMap();
   const linear = (db) => 10 ** (db / 20);
@@ -379,6 +380,18 @@
     a.lows = gain(0);
     const mono = gain(0.5); mono.channelCount = 1; mono.channelCountMode = 'explicit';
     line(toned, mono, filter('lowpass', 130), a.lows); a.lows.connect(join, 0, 0); a.lows.connect(join, 0, 1);
+
+    // For singing along: the recording itself, as what both sides share and what differs.
+    a.tap = gain(); a.tap.channelCount = 2; a.tap.channelCountMode = 'explicit';
+    const pair = ctx.createChannelSplitter(2); a.tap.connect(pair);
+    const ear = (left, right) => {
+      const sum = gain(), l = gain(left), r = gain(right), n = ctx.createAnalyser();
+      sum.channelCount = 1; sum.channelCountMode = 'explicit';
+      pair.connect(l, 0).connect(sum); pair.connect(r, 1).connect(sum); sum.connect(n);
+      n.fftSize = 8192; n.smoothingTimeConstant = 0;
+      return n;
+    };
+    a.middle = ear(0.5, 0.5); a.sides = ear(0.5, -0.5);
 
     a.pan = ctx.createStereoPanner();
     join.connect(a.pan);
@@ -429,16 +442,17 @@
     const video = document.querySelector('video');
     if (!video) return;
     applySpeed(video);
-    if (!sound.on && !audio) return;
+    if (!sound.on && !sound.listen && !audio) return;
     audio ||= buildAudio();
     // Rerouting into a stopped context would mute the track, so wait until it runs.
     if (audio.ctx.state !== 'running') return void audio.ctx.resume().then(applySound, () => {});
     let source = sources.get(video);
     if (!source) sources.set(video, (source = audio.ctx.createMediaElementSource(video)));
-    if (audio.video !== video || audio.on !== sound.on) {
+    if (audio.video !== video || audio.on !== sound.on || audio.listen !== sound.listen) {
       source.disconnect();
       source.connect(sound.on ? audio.pre : audio.ctx.destination);
-      audio.video = video; audio.on = sound.on;
+      if (sound.listen) source.connect(audio.tap);
+      audio.video = video; audio.on = sound.on; audio.listen = sound.listen;
     }
     if (!sound.on) return;
     if (sound.reverb > 0 && !audio.hall) buildHall(audio);
@@ -460,6 +474,50 @@
       video.playbackRate = sound.speed;
     }
     video.preservesPitch = sound.pitch;
+  }
+  // Guesses the sung note. Vocals usually stand in the middle, so what the sides carry too is
+  // taken away first; then each possible note is rated by how well its overtones are present.
+  function melodyFrom(middle, sides, hz) {
+    const N = middle.length, voice = new Float32Array(N);
+    let total = 0, front = 0, all = 0;
+    for (let i = Math.ceil(85 / hz); i < N && i * hz < 5000; i++) {
+      const m = 10 ** (middle[i] / 20), s = 10 ** (sides[i] / 20), own = Math.max(0, m - 0.9 * s);
+      voice[i] = Math.sqrt(own); total += voice[i];
+      // Where voices are strong and basses are not: how much of the sound is in front?
+      if (i * hz > 450 && i * hz < 3500) { front += own * own; all += m * m + s * s; }
+    }
+    if (total < 0.02) return null;
+    // Only peaks count: steady noise between them says nothing about the pitch.
+    const peak = (f) => {
+      const at = f / hz, i = Math.round(at);
+      return i > 0 && i < N - 1 ? Math.max(voice[i], voice[i - 1] * 0.8, voice[i + 1] * 0.8) : 0;
+    };
+    const rate = (note) => {
+      const f = 440 * 2 ** ((note - 69) / 12);
+      let sum = 0, between = 0;
+      for (let h = 1; h <= 9 && f * h < 5000; h++) { sum += peak(f * h) * 0.86 ** (h - 1); between += peak(f * (h - 0.5)) * 0.86 ** (h - 1); }
+      return sum - between * 0.75;
+    };
+    let best = 0, note = 0;
+    const rated = [];
+    for (let m = 45; m <= 81; m += 0.25) { const r = rate(m); rated.push([m, r]); if (r > best) { best = r; note = m; } }
+    if (best <= 0) return null;
+    // A second candidate nearly as good, other than an octave or a fifth, means guessing.
+    const rival = Math.max(0, ...rated.filter(([m]) => { const d = Math.abs(m - note) % 12; return Math.min(d, 12 - d) > 1 && Math.abs(d - 7) > 0.6 && Math.abs(d - 5) > 0.6; }).map(([, r]) => r));
+    const present = Math.min(1, Math.max(0, (front / (all + 1e-20) - 0.12) / 0.3)), clear = Math.min(1, Math.max(0, (1 - rival / best - 0.12) / 0.25));
+    // Other notes that are nearly as likely; singing one of those is not counted as a mistake.
+    const also = [];
+    for (const [m, r] of [...rated].sort((x, y) => y[1] - x[1])) {
+      if (r < best * 0.62 || also.length > 2) break;
+      if ([note, ...also].every((o) => { const d = Math.abs(m - o) % 12; return Math.min(d, 12 - d) > 1; })) also.push(m);
+    }
+    return { note, also, sure: Math.round(present * clear * 100) / 100 };
+  }
+  function melody() {
+    if (!audio?.listen || audio.ctx.state !== 'running') return null;
+    const { middle, sides, ctx } = audio, a = new Float32Array(middle.frequencyBinCount), b = new Float32Array(a.length);
+    middle.getFloatFrequencyData(a); sides.getFloatFrequencyData(b);
+    return melodyFrom(a, b, ctx.sampleRate / middle.fftSize);
   }
   // 72 bars from 25 Hz to 18 kHz, evenly spread by ear, as dB rounded to save traffic.
   function spectrum() {
@@ -508,7 +566,7 @@
     const list = [...(s.queue?.items || []), ...(s.queue?.automixItems || [])].map((i) => panel(i) || {});
     const at = s.queue?.selectedItemIndex ?? -1;
     const video = document.querySelector('video');
-    if (video && (sound.on && audio?.video !== video || !inAd() && (Math.abs(video.playbackRate - sound.speed) > 0.001 || video.preservesPitch !== sound.pitch))) applySound();
+    if (video && ((sound.on || sound.listen) && audio?.video !== video || !inAd() && (Math.abs(video.playbackRate - sound.speed) > 0.001 || video.preservesPitch !== sound.pitch))) applySound();
     const data = p?.getVideoData?.() || {};
     smallVideo(p, data.video_id);
     // While the queue is being reshuffled the selection points at the wrong entry for a moment.
@@ -561,7 +619,7 @@
     } catch (e) {
       if (req) send({ type: 'reply', req, error: reason(e) });
     }
-    if (ready && cmd !== 'spectrum') {
+    if (ready && cmd !== 'spectrum' && cmd !== 'melody') {
       if (cmd === 'hello') send({ type: 'ready', logged: !!window.ytcfg?.get('LOGGED_IN') });
       report();
       setTimeout(report, 250);
