@@ -152,6 +152,12 @@ kbd{font:600 12.5px "Segoe UI",sans-serif;color:var(--fg);padding:3px 8px;border
 #s-lyrics{overflow:auto;min-height:0;scrollbar-width:none;-webkit-mask-image:linear-gradient(transparent,#000 9%,#000 88%,transparent)}
 #s-lyrics .lyr{padding:22vh 0 40vh;font-size:20px;line-height:1.7;white-space:pre-wrap;user-select:text}#s-lyrics .lyr.timed{white-space:normal}#s-lyrics .line{font:650 24px/1.35 "Segoe UI Variable Display","Segoe UI",sans-serif;padding:8px 10px;opacity:.55}#s-lyrics .line.on{opacity:1;color:var(--fg)}#s-lyrics .line:hover{opacity:.9}
 #s-lyrics .empty{padding-top:34vh}
+#sing{position:absolute;right:22px;bottom:20px;z-index:2;display:flex;flex-direction:column;gap:10px}#sing .pill{margin:0}
+#sing.on{width:268px;padding:14px;border-radius:16px;background:var(--bg);border:1px solid var(--line);box-shadow:0 18px 50px rgba(0,0,0,.4)}#sing .row1{display:flex;align-items:center;gap:12px}
+@media(min-width:1000px){#stage.singing{grid-template-columns:minmax(0,.8fr) minmax(0,1.1fr) 268px}#stage.singing #s-art{height:min(56vh,27vw,440px)}#sing.on{position:static;align-self:end;justify-self:end}}
+#sing .level{flex:1;height:6px;border-radius:6px;background:var(--hover);overflow:hidden}#sing .level i{display:block;height:100%;width:0;background:var(--accent)}
+#sing label{display:grid;grid-template-columns:52px 1fr;align-items:center;gap:8px}#sing .tick{grid-template-columns:18px 1fr;cursor:pointer}#sing .tick input{width:16px;height:16px;accent-color:var(--accent)}#sing input[type=range]{width:100%}#sing input[type=range]::-webkit-slider-thumb{opacity:1}
+#sing select{height:34px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font:inherit;padding:0 8px;width:100%}#sing p{white-space:normal}
 body.stage #shell{visibility:hidden}body.site #stage{display:none}
 @media(max-width:860px){#stage{padding:20px;gap:20px}#s-lyrics .line{font-size:19px}}
 

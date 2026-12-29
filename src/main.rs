@@ -28,7 +28,7 @@ use tray_icon::{
 };
 use wry::{
     http::{Request, Response},
-    MemoryUsageLevel, NewWindowResponse, PageLoadEvent, Rect, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows,
+    MemoryUsageLevel, NewWindowResponse, PageLoadEvent, PermissionKind, PermissionResponse, Rect, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows,
     WebViewExtWindows,
 };
 
@@ -389,6 +389,11 @@ fn run() -> wry::Result<()> {
     let ui = WebViewBuilder::new_with_web_context(&mut context)
         .with_custom_protocol("vea".into(), move |_, req| asset(req.uri().path(), &files))
         .with_url("vea://localhost/")
+        // Singing along: our own page asks only after the user presses the button.
+        .with_permission_handler(|kind| match kind {
+            PermissionKind::Microphone => PermissionResponse::Allow,
+            _ => PermissionResponse::Deny,
+        })
         .with_bounds(full(&window))
         .with_background_color((20, 21, 26, 255))
         .with_additional_browser_args(browser_args())
@@ -404,6 +409,10 @@ fn run() -> wry::Result<()> {
     let (proxy, visits) = (events.create_proxy(), events.create_proxy());
     let player = WebViewBuilder::new_with_web_context(&mut context)
         .with_url(HOME)
+        .with_permission_handler(|kind| match kind {
+            PermissionKind::Microphone | PermissionKind::Camera => PermissionResponse::Deny,
+            _ => PermissionResponse::Default,
+        })
         .with_bounds(Rect {
             position: LogicalPosition::new(-20000.0, 0.0).into(),
             ..below_titlebar(&window)
@@ -695,6 +704,7 @@ fn run() -> wry::Result<()> {
             Some(Act::Hide) => {
                 window.set_visible(false);
                 if let Some((ui, _)) = &views {
+                    post(ui, &json!({"type": "hidden"}));
                     let _ = ui.set_visible(false);
                     save_memory(ui, true);
                 }

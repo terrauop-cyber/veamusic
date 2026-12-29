@@ -27,6 +27,7 @@ const ICONS = {
   expand: '<path d="M14 4.500h5.500V10M19.500 4.500L13.500 10.500M10 19.500H4.500V14M4.500 19.500l6-6"/>',
   back: '<path d="M14.500 5.500L8 12l6.500 6.500"/>',
   copy: '<rect x="8.500" y="8.500" width="11" height="11" rx="2.500"/><path d="M15.500 5.500a1.500 1.500 0 0 0-1.500-1H6.500a2 2 0 0 0-2 2V14a1.500 1.500 0 0 0 1 1.500"/>',
+  mic: '<rect x="9" y="3.500" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/>',
   play: '<path class="f" d="M8 5.500v13l10.500-6.500z"/>',
   pause: '<path class="f" d="M7.500 6h2.500v12H7.500zM14 6h2.500v12H14z"/>',
   next: '<path class="f" d="M6 6v12l9-6z"/><path d="M18 6v12"/>',
@@ -455,7 +456,9 @@ function response(s) {
 let soundSave;
 function sendSound() {
   if (!ready) return;
-  const s = soundNow(), at = response(s);
+  // While singing the original voice goes, whatever the equalizer is set to.
+  const now = soundNow(), sing = singing && prefs.voice.mute;
+  const s = sing ? { ...(now.on ? now : { ...SOUND, speed: now.speed, pitch: now.pitch }), on: true, karaoke: true } : now, at = response(s);
   const top = Math.max(0, ...Array.from({ length: 60 }, (_, i) => at(25 * 720 ** (i / 59))));
   forward({ cmd: 'sound', ...s, gains: filtersFor(s.gains), pre: s.pre - (s.auto ? top / 2 : 0) });
 }
@@ -557,7 +560,7 @@ function eqPage() {
       knob('speed', 'Скорость', 50, 200, 1, (v) => (v / 100).toFixed(2) + '×', 100)),
     flip('pitch', 'Сохранять тон при другой скорости', 'Если выключить, голос станет выше или ниже, как в nightcore и slowed', true),
     flip('level', 'Выровнять громкость', 'Тихие места громче, громкие тише: удобно ночью и в шуме'),
-    flip('karaoke', 'Караоке', 'Приглушает голос. На некоторых записях почти не заметно'),
+    flip('karaoke', 'Караоке', 'Приглушает голос. Чтобы петь самому, открой трек на всё окно (F11) и нажми «Петь»'),
     flip('auto', 'Запас от перегруза', 'Немного убавляет вход, когда полосы подняты, чтобы звук не хрипел', true),
     h('div', { class: 'keep' }, field, h('button', { class: 'pill main', onclick: keep }, 'Сохранить пресет'), h('button', { class: 'pill', onclick: () => { setSound({ ...SOUND, on: soundNow().on, name: 'Ровно' }, true); again(); } }, 'Сбросить всё')),
     h('p', { class: 's', style: 'white-space:normal;margin-top:12px' }, 'Двойной клик по ползунку возвращает его на место, колёсико меняет на один шаг.'))];
@@ -978,11 +981,96 @@ function followLyrics(t, jump) {
   }
 }
 
+/* ---------- singing along ---------- */
+// volume: 1 is as recorded; echo: 0 to 1; speakers: the sound does not go to headphones.
+const VOICE = { volume: 1, echo: 0.3, device: '', speakers: false, mute: true };
+prefs.voice = { ...VOICE, ...prefs.voice };
+let singing = null, singBusy = false;
+function buildVoice(stream) {
+  const ctx = new AudioContext({ latencyHint: 0 }), v = { ctx, stream };
+  const gain = (x) => { const n = ctx.createGain(); n.gain.value = x; return n; };
+  const line = (...nodes) => nodes.reduce((a, b) => (a.connect(b), b));
+  const low = ctx.createBiquadFilter(); low.type = 'highpass'; low.frequency.value = 95; // hum and breath
+  const even = ctx.createDynamicsCompressor();
+  even.threshold.value = -26; even.ratio.value = 3; even.attack.value = 0.004; even.release.value = 0.2;
+  v.volume = gain(0); v.meter = ctx.createAnalyser(); v.meter.fftSize = 512;
+  const end = gain(1), limit = ctx.createDynamicsCompressor();
+  limit.threshold.value = -4; limit.knee.value = 0; limit.ratio.value = 20; limit.attack.value = 0.002; limit.release.value = 0.1;
+  line(ctx.createMediaStreamSource(stream), low, even, v.volume, end, limit, gain(0.8), ctx.destination);
+  v.volume.connect(v.meter);
+  // Two quiet repeats that get darker, like a small stage.
+  v.echo = gain(0);
+  const wait = ctx.createDelay(1), back = gain(0.34), dark = ctx.createBiquadFilter();
+  wait.delayTime.value = 0.21; dark.type = 'lowpass'; dark.frequency.value = 3200;
+  line(v.volume, v.echo, wait, dark, end); line(dark, back, wait);
+  return v;
+}
+function tuneVoice() {
+  if (!singing) return;
+  const { ctx, volume, echo } = singing;
+  volume.gain.setTargetAtTime(prefs.voice.volume, ctx.currentTime, 0.02);
+  echo.gain.setTargetAtTime(prefs.voice.echo * 0.7, ctx.currentTime, 0.02);
+}
+async function startSinging() {
+  if (singBusy) return;
+  singBusy = true; stopSinging(true);
+  try {
+    const { device, speakers } = prefs.voice;
+    // Cleaning adds delay and eats singing, so only without headphones, where it stops the howling.
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: {
+      ...(device ? { deviceId: { ideal: device } } : {}), channelCount: 1, latency: 0,
+      echoCancellation: speakers, noiseSuppression: speakers, autoGainControl: false,
+    } });
+    if (!staged) return stream.getTracks().forEach((t) => t.stop()); // left the screen meanwhile
+    singing = buildVoice(stream);
+    stream.getAudioTracks()[0].onended = () => { stopSinging(); toast('Микрофон отключился'); };
+    await singing.ctx.resume();
+    singing.inputs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' && d.deviceId !== 'communications');
+    tuneVoice(); sendSound();
+  } catch (e) {
+    toast({ NotAllowedError: 'Windows не даёт микрофон: Параметры → Конфиденциальность → Микрофон', NotFoundError: 'Микрофон не найден', NotReadableError: 'Микрофон занят другой программой' }[e.name] || 'Микрофон не включился: ' + e.message);
+  } finally { singBusy = false; paintSing(); }
+}
+function stopSinging(quiet) {
+  if (!singing) return;
+  singing.stream.getTracks().forEach((t) => { t.onended = null; t.stop(); });
+  singing.ctx.close(); clearInterval(singing.timer); singing = null;
+  sendSound(); if (!quiet) paintSing();
+}
+function paintSing() {
+  const box = $('#sing'), on = !!singing;
+  box.classList.toggle('on', on); $('#stage').classList.toggle('singing', on);
+  const main = h('button', { class: 'pill' + (on ? ' main' : ''), 'aria-pressed': String(on), onclick: () => (on ? stopSinging() : startSinging()) }, icon('mic'), on ? 'Закончить' : 'Петь');
+  if (!on) return box.replaceChildren(main);
+  const set = (change) => { prefs.voice = { ...prefs.voice, ...change }; save(); };
+  const slide = (k, name, max) => {
+    const input = h('input', { type: 'range', min: 0, max, value: Math.round(prefs.voice[k] * 100), 'aria-label': name });
+    fill(input); input.addEventListener('input', () => { fill(input); set({ [k]: +input.value / 100 }); tuneVoice(); });
+    return h('label', {}, h('span', {}, name), input);
+  };
+  const check = (k, name, then) => h('label', { class: 'tick' }, h('input', { type: 'checkbox', checked: prefs.voice[k], onchange: (e) => { set({ [k]: e.target.checked }); then(); } }), name);
+  const pick = h('select', { 'aria-label': 'Микрофон', onchange: (e) => { set({ device: e.target.value }); startSinging(); } },
+    singing.inputs.map((d) => h('option', { value: d.deviceId, selected: d.deviceId === singing.stream.getAudioTracks()[0].getSettings().deviceId }, d.label || 'Микрофон')));
+  const level = h('i', {});
+  const delay = Math.round(((singing.ctx.baseLatency || 0) + (singing.ctx.outputLatency || 0)) * 1000);
+  box.replaceChildren(h('div', { class: 'row1' }, main, h('div', { class: 'level', title: 'Уровень микрофона' }, level)),
+    slide('volume', 'Голос', 250), slide('echo', 'Эхо', 100), pick,
+    check('mute', 'Убрать голос из песни', sendSound), check('speakers', 'Я без наушников', startSinging),
+    h('p', { class: 's' }, prefs.voice.speakers ? 'Чистим звук от свиста, поэтому голос чуть запаздывает.' : 'Надень наушники: с колонками микрофон начнёт свистеть.', delay > 70 ? ` Задержка вывода около ${delay} мс, с проводными наушниками будет меньше.` : ''));
+  const data = new Float32Array(512), mine = singing;
+  clearInterval(mine.timer);
+  mine.timer = setInterval(() => {
+    mine.meter.getFloatTimeDomainData(data);
+    level.style.width = Math.min(100, Math.sqrt(Math.max(...data.map(Math.abs))) * 105) + '%';
+  }, 80);
+}
+
 /* ---------- the track on the whole window ---------- */
 let staged = false;
 function stage(on) {
   staged = on; document.body.classList.toggle('stage', on); $('#stage').hidden = !on;
   $('#expand').classList.toggle('on', on); closePicker(); paintStage();
+  if (on) paintSing(); else stopSinging(); // never listen on a screen that does not show it
 }
 function paintStage() {
   if (!staged) return;
@@ -1042,6 +1130,7 @@ window.__vea = (m) => {
   else if (m.type === 'visit') onVisit(m);
   else if (m.type === 'about') { about = m; effects.sync(); }
   else if (m.type === 'seek') { base = Math.max(0, Math.min((state.dur || 1) - 1, m.to)); stamp = performance.now(); tick(); send('seek', { to: base }); }
+  else if (m.type === 'hidden') stopSinging();
   else if (m.type === 'mini') { miniOpen = m.open; $('[data-win=mini]').classList.toggle('on', m.open); if (route?.settings) show(); }
   else if (m.type === 'minipos') { prefs.miniX = m.x; prefs.miniY = m.y; clearTimeout(miniSave); miniSave = setTimeout(save, 400); }
   else if (m.type === 'copied') toast(m.ok ? copiedText : 'Не удалось скопировать');
