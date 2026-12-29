@@ -917,7 +917,8 @@ async function otherArtists(track) {
   const by = new Map();
   for (const x of found) {
     if (songName(x.trackName) !== want || !plainOf(x)) continue;
-    const key = bare(x.artistName).split(' ')[0];
+    const names = bare(x.artistName).split(' ');
+    const key = names.slice(0, /^(the|dj|mc|lil)$/.test(names[0]) ? 2 : 1).join(' ');
     by.set(key, [...(by.get(key) || []), x]);
   }
   const hint = ' ' + bare(track.title.replace(/[([{\])}]/g, ' ')) + ' ';
@@ -964,7 +965,7 @@ async function openLyrics(track) {
   const good = fits.map((x) => ({ x, lines: parseLrc(x.syncedLyrics) })).filter(({ x, lines }) => lines.length > 3 && lines.at(-1).t <= x.duration + 3);
   const close = good.filter(({ x }) => off(x) <= 4), starts = close.map((c) => c.lines[0].t).sort((a, b) => a - b), usual = starts[starts.length >> 1];
   const best = close.sort((a, b) => Math.abs(a.lines[0].t - usual) - Math.abs(b.lines[0].t - usual) || off(a.x) - off(b.x))[0];
-  if (best && !remade) return { lines: best.lines, source: 'LRCLIB' };
+  if (best) return { lines: best.lines, source: 'LRCLIB' };
   // A sped-up or slowed version runs through the same lines at another pace.
   const slow = changed && !remade && good.sort((a, b) => off(a.x) - off(b.x))[0], pace = slow ? track.dur / slow.x.duration : 0;
   if (pace > 0.55 && pace < 1.8) return { lines: slow.lines.map((l) => ({ ...l, t: l.t * pace })), source: 'LRCLIB, время подогнано под эту версию' };
@@ -1011,7 +1012,7 @@ async function showLyrics(box) {
   } }, l.choices.map((c) => h('option', { value: c.id, selected: c.on }, c.label)));
   if (other) foot.append(h('div', {}, 'Другой текст: ', other));
   if (!l.lines) return box.replaceChildren(h('div', { class: 'lyr' }, l.text, foot));
-  const shift = (by) => { prefs.lyricShift = { ...prefs.lyricShift, [id]: (prefs.lyricShift?.[id] || 0) + by }; save(); lyricCache.delete(id); showLyrics(box); };
+  const shift = (by) => { prefs.lyricShift = { ...prefs.lyricShift, [id]: (prefs.lyricShift?.[id] || 0) + by }; save(); showLyrics(box); };
   foot.append(h('div', {}, h('button', { class: 'pill', onclick: () => shift(-1) }, '−1 с'), h('button', { class: 'pill', onclick: () => shift(1) }, '+1 с')));
   const moved = prefs.lyricShift?.[id] || 0;
   if (moved) l.lines = (l.base ||= l.lines).map((x) => ({ ...x, t: Math.max(0, x.t + moved) }));
