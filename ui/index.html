@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; connect-src 'self' data: https://lrclib.net">
+<link rel="icon" href="data:,">
+<title>VeaMusic</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="backdrop"><img id="wall" alt=""><div id="tint"></div></div>
+<canvas id="fx"></canvas>
+
+<header id="titlebar">
+  <div class="brand"><img src="icon.png" alt="">VeaMusic<small>by 69studios</small></div>
+  <button id="site-back" hidden>Вернуться в VeaMusic</button><span id="site-note"></span>
+  <div class="grow"></div>
+  <button class="win" data-win="mini" title="Мини-плеер" aria-label="Мини-плеер"></button>
+  <button class="win" data-win="min" aria-label="Свернуть"></button>
+  <button class="win" data-win="max" aria-label="Развернуть"></button>
+  <button class="win close" data-win="close" aria-label="Закрыть"></button>
+</header>
+
+<div id="shell">
+  <nav id="rail"></nav>
+  <main id="main">
+    <div id="searchbar">
+      <button id="back" class="icon" aria-label="Назад"></button>
+      <label id="searchbox"><span></span><input id="q" type="text" placeholder="Трек, альбом или исполнитель" autocomplete="off" spellcheck="false"></label>
+      <div id="suggest" hidden></div>
+    </div>
+    <div id="view" tabindex="-1"></div>
+  </main>
+  <aside id="now">
+    <div id="cover"><img alt=""></div>
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="queue" aria-selected="true">Очередь</button>
+      <button role="tab" data-tab="lyrics" aria-selected="false">Текст</button>
+    </div>
+    <div id="side"></div>
+  </aside>
+</div>
+
+<section id="stage" hidden aria-label="Сейчас играет">
+  <img id="s-back" alt="">
+  <div class="left"><div id="s-art"><img alt=""></div><div id="s-title"></div><div id="s-sub"></div></div>
+  <div class="lyrics" id="s-lyrics"></div>
+</section>
+
+<footer id="dock">
+  <div class="track"><img id="d-art" alt=""><div class="names"><div id="d-title">Ничего не играет</div><div id="d-sub"></div></div>
+    <button id="like" class="icon" aria-label="Нравится"></button><button id="addto" class="icon" title="В плейлист" aria-label="В плейлист" disabled></button><button id="share" class="icon" title="Скопировать m!play для Discord" aria-label="Скопировать m!play для Discord" disabled></button></div>
+  <div class="center">
+    <div class="buttons">
+      <button id="shuffle" class="icon" aria-label="Перемешать"></button>
+      <button id="prev" class="icon" aria-label="Предыдущий"></button>
+      <button id="play" aria-label="Играть или пауза"></button>
+      <button id="next" class="icon" aria-label="Следующий"></button>
+      <button id="repeat" class="icon" aria-label="Повтор"></button>
+    </div>
+    <div class="seek"><span id="t0">0:00</span><input id="seek" type="range" min="0" max="1000" value="0" aria-label="Позиция"><span id="t1">0:00</span></div>
+  </div>
+  <div class="right"><button id="expand" class="icon" title="На всё окно (F11)" aria-label="На всё окно"></button><span id="vol-ico"></span><input id="vol" type="range" min="0" max="100" value="100" aria-label="Громкость"></div>
+</footer>
+
+<div id="toast" role="status"></div>
+<div id="edges"></div>
+<script src="app.js"></script>
+</body>
+</html>

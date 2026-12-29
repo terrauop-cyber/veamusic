@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:">
+<link rel="icon" href="data:,">
+<title>VeaMusic мини</title>
+<link rel="stylesheet" href="mini.css">
+</head>
+<body>
+<main id="card">
+  <img id="glow" alt=""><div id="shade"></div>
+  <div id="cover"><img id="art" alt="" draggable="false"><svg viewBox="0 0 24 24"><path d="M9 18.500a2.500 2.500 0 1 1-1.500-2.300V6l11-2v11.500a2.500 2.500 0 1 1-1.500-2.300V7.800L9 9.300z"/></svg></div>
+  <section>
+    <div id="title"><span>Ничего не играет</span></div>
+    <div id="sub">Выбери трек в VeaMusic</div>
+    <div id="controls">
+      <button data-do="like" id="like" aria-label="Нравится" title="Нравится"><svg viewBox="0 0 24 24"><path class="line" d="M12 19.500s-7-4.300-7-9.300A3.900 3.900 0 0 1 12 7.900a3.900 3.900 0 0 1 7 2.300c0 5-7 9.300-7 9.300z"/></svg></button>
+      <button data-do="prev" aria-label="Предыдущий" title="Предыдущий"><svg viewBox="0 0 24 24"><path d="M18.500 7.200v9.600c0 .8-.9 1.300-1.600.8L10 12.800v3.700a1 1 0 0 1-1 1H7.500a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1H9a1 1 0 0 1 1 1v3.700l6.900-4.800c.7-.5 1.600 0 1.600.8z"/></svg></button>
+      <button data-do="play" id="play" aria-label="Играть или пауза"><svg viewBox="0 0 24 24"><path id="shape" d=""/></svg></button>
+      <button data-do="next" aria-label="Следующий" title="Следующий"><svg viewBox="0 0 24 24"><path d="M5.500 7.200v9.600c0 .8.900 1.300 1.600.8l6.900-4.800v3.700a1 1 0 0 0 1 1h1.500a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1H15a1 1 0 0 0-1 1v3.700L7.100 6.400c-.7-.5-1.600 0-1.600.8z"/></svg></button>
+      <button id="open" aria-label="Открыть VeaMusic" title="Открыть VeaMusic"><svg viewBox="0 0 24 24"><path class="line" d="M13.500 5H19v5.500M19 5l-6 6M10.500 19H5v-5.500M5 19l6-6"/></svg></button>
+    </div>
+    <div id="time"><span id="t0">0:00</span><input id="seek" type="range" min="0" max="1000" value="0" aria-label="Позиция"><span id="t1">0:00</span></div>
+  </section>
+  <button id="close" aria-label="Убрать мини-плеер" title="Убрать мини-плеер"><svg viewBox="0 0 24 24"><path class="line" d="M7 7l10 10M17 7L7 17"/></svg></button>
+</main>
+<script src="mini.js"></script>
+</body>
+</html>

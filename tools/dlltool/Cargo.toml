@@ -1,0 +1,10 @@
+[package]
+name = "dlltool"
+version = "0.1.0"
+edition = "2021"
+description = "Minimal dlltool replacement for rustc's GNU target (the bundled one needs `as`)"
+
+[dependencies]
+implib = "0.4"
+
+[workspace]
