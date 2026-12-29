@@ -9,6 +9,14 @@ try {
     if ((git remote get-url origin) -notmatch 'github\.com/([^/]+)/(.+?)(\.git)?$') { throw 'origin is not on GitHub' }
     $owner, $name = $Matches[1], $Matches[2]
     if ($Commit -eq 'HEAD' -and (git status --porcelain)) { throw 'commit the changes first' }
+    if ($Commit -eq 'HEAD') {
+        # The program also lies in the repository itself, next to the code.
+        Copy-Item $Exe veamusic.exe -Force
+        if (git status --porcelain veamusic.exe) {
+            git add veamusic.exe
+            git commit -q -m "veamusic.exe $Version"; if ($LASTEXITCODE) { throw 'commit failed' }
+        }
+    }
     $sha = git rev-parse $Commit
     git push -q origin main; if ($LASTEXITCODE) { throw 'push failed' }
 
