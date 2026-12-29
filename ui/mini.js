@@ -44,7 +44,11 @@ function paintQueue({ items = [], at }) {
     row.className = n === at ? 'row cur' : 'row';
     art.alt = ''; art.loading = 'lazy'; if (item.art) art.src = sized(item.art, 80);
     const text = (cls, value) => Object.assign(document.createElement('span'), { className: cls, textContent: value || '' });
-    row.append(art, text('t', item.title), text('s', item.sub), text('d', item.dur));
+    const get = text('dl', '');
+    get.title = 'Скачать';
+    get.innerHTML = '<svg viewBox="0 0 24 24"><path class="line" d="M12 4v11M7 10.500l5 5 5-5M5 20h14"/></svg>';
+    get.onclick = (e) => { e.stopPropagation(); post({ op: 'download', id: item.videoId }); };
+    row.append(art, text('t', item.title), text('s', item.sub), text('d', item.dur), get);
     row.onclick = () => post({ op: 'jump', index: n });
     return row;
   });

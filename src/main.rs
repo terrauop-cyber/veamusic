@@ -238,9 +238,10 @@ fn resize_mini(mini: &Mini, name: &str) {
     }
 }
 
-/// Opens the current track's download page, unless it is an ad or nothing plays.
-fn download_current(state: &Value, ui: &WebView) {
-    let page = download::url(state["id"].as_str().unwrap_or_default()).filter(|_| state["ad"] != true);
+/// Opens the download page of the track a row names, else of the current one (never an ad).
+fn download_track(asked: &Value, state: &Value, ui: &WebView) {
+    let current = state["id"].as_str().filter(|_| state["ad"] != true);
+    let page = download::url(asked.as_str().or(current).unwrap_or_default());
     if !page.is_some_and(|url| download::open(&url)) {
         post(ui, &json!({"type": "nodownload"}));
     }
@@ -661,7 +662,7 @@ fn run() -> wry::Result<()> {
                 }
                 "volume" => post(ui, &json!({"type": "volume", "to": v["to"]})),
                 "jump" => post(player, &json!({"cmd": "jump", "index": v["index"]})),
-                "download" => download_current(&state, ui),
+                "download" => download_track(&v["id"], &state, ui),
                 "menu" => {
                     if let Some(m) = &mini {
                         mini_menu(m, options.mini_on_top);
@@ -755,7 +756,7 @@ fn run() -> wry::Result<()> {
                     let ok = hotkeys::copy(v["text"].as_str().unwrap_or_default());
                     post(ui, &json!({"type": "copied", "ok": ok}));
                 }
-                "download" => download_current(&state, ui),
+                "download" => download_track(&v["id"], &state, ui),
                 "options" => {
                     let size = options.mini_size.clone();
                     options = serde_json::from_value(v["options"].clone()).unwrap_or_default();
