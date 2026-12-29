@@ -179,6 +179,8 @@ body.site #shell,body.site #dock{visibility:hidden}
 /* Three buttons in one row: they must neither wrap onto each other nor squeeze. */
 .opt .sizes{display:flex;flex:none;gap:6px}.opt .sizes .pill{margin:0;white-space:nowrap}
 .lyr .pick{max-width:100%;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:4px}.lyr .pill{padding:5px 12px;margin-right:6px}
-.lyr .tr-bar{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:0 8px 10px}.lyr .tr-bar .s{white-space:normal;font-size:12px;line-height:1.35}
+/* The button stays in sight while the lines scroll under it. */
+.lyr .tr-bar{position:sticky;top:0;z-index:2;padding:0 8px 6px;pointer-events:none}.lyr .tr-bar .pill{pointer-events:auto;background:var(--bg)}.lyr .tr-bar .pill.main{background:var(--accent)}
+.lyr>.s{white-space:normal;font-size:12px;line-height:1.35;padding:0 8px 8px}
 .lyr .tr{display:block;font-size:.72em;font-weight:500;line-height:1.35;opacity:.72;white-space:normal}
 select.pick{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px 10px}

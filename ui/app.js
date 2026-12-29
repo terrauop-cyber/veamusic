@@ -563,7 +563,7 @@ function eqPage() {
     flip('level', tx('Выровнять громкость'), tx('Тихие места громче, громкие тише: удобно ночью и в шуме')),
     flip('karaoke', tx('Караоке'), tx('Приглушает голос. Чтобы петь самому, открой трек на всё окно (F11) и нажми «Петь»')),
     flip('auto', tx('Запас от перегруза'), tx('Немного убавляет вход, когда полосы подняты, чтобы звук не хрипел'), true),
-    h('div', { class: 'keep' }, field, h('button', { class: 'pill main', onclick: keep }, tx('Сохранить пресет')), h('button', { class: 'pill', onclick: () => { setSound({ ...SOUND, on: soundNow().on, name: tx('Ровно') }, true); again(); } }, tx('Сбросить всё'))),
+    h('div', { class: 'keep' }, field, h('button', { class: 'pill main', onclick: keep }, tx('Сохранить пресет')), h('button', { class: 'pill', onclick: () => { setSound({ ...SOUND, on: soundNow().on, name: 'Ровно' }, true); again(); } }, tx('Сбросить всё'))),
     h('p', { class: 's', style: 'white-space:normal;margin-top:12px' }, tx('Двойной клик по ползунку возвращает его на место, колёсико меняет на один шаг.')))];
 }
 
@@ -1025,10 +1025,10 @@ async function translate(lines, to) {
 function translateButton(box) {
   return h('button', { class: 'pill tr-toggle' + (translating ? ' main' : ''), 'aria-pressed': String(translating), onclick: () => {
     translating = !translating;
-    // The other view draws itself again when it is next looked at.
-    for (const other of [$('#side'), $('#s-lyrics')]) if (other !== box) delete other.dataset.track;
-    lyricsFor = '';
-    showLyrics(box);
+    // Draw both views again, or the other one stops following the song.
+    lyricsFor = ''; delete $('#s-lyrics').dataset.track;
+    if (tab === 'lyrics') side();
+    if (box !== $('#side')) showLyrics(box);
   } }, translating ? tx('Убрать перевод') : tx('Перевод'));
 }
 // Puts the translation under each line; the original stays.
@@ -1040,10 +1040,13 @@ function addTranslation(box, id, lyrics, texts, rows, note) {
   lyrics.tr[to].then((done) => {
     if (box.dataset.track !== id || !translating) return;
     note.textContent = done.same ? tx('Текст уже на этом языке') : tx('Переводит Google: текст песни уходит туда, только когда перевод включён');
+    if (done.same) toast('Текст уже на этом языке'); // the note may be scrolled out of sight
     done.lines?.forEach((line, i) => line && rows[i].append(h('span', { class: 'tr' }, line)));
   }, () => {
     delete lyrics.tr[to]; // try again next time
-    if (box.dataset.track === id) note.textContent = tx('Перевод сейчас недоступен');
+    if (box.dataset.track !== id) return;
+    note.textContent = tx('Перевод сейчас недоступен');
+    toast('Перевод сейчас недоступен');
   });
 }
 async function showLyrics(box) {
@@ -1066,10 +1069,10 @@ async function showLyrics(box) {
     save(); lyricCache.delete(id); showLyrics(box);
   } }, l.choices.map((c) => h('option', { value: c.id, selected: c.on }, c.label)));
   if (other) foot.append(h('div', {}, tx('Другой текст: '), other));
-  const note = h('div', { class: 's' }), bar = h('div', { class: 'tr-bar' }, translateButton(box), note);
+  const note = h('div', { class: 's' }), bar = h('div', { class: 'tr-bar' }, translateButton(box));
   if (!l.lines) {
     const texts = l.text.split('\n'), plain = texts.map((x) => h('div', {}, x || ' '));
-    box.replaceChildren(h('div', { class: 'lyr plain' }, bar, plain, foot));
+    box.replaceChildren(h('div', { class: 'lyr plain' }, bar, note, plain, foot));
     if (translating) addTranslation(box, id, l, texts, plain, note);
     return;
   }
@@ -1079,7 +1082,7 @@ async function showLyrics(box) {
   if (moved) l.lines = (l.base ||= l.lines).map((x) => ({ ...x, t: Math.max(0, x.t + moved) }));
   else if (l.base) l.lines = l.base;
   const rows = l.lines.map((x) => h('button', { class: 'line', onclick: () => seekTo(x.t) }, x.text || '♪'));
-  box.replaceChildren(h('div', { class: 'lyr timed' }, bar, rows, foot));
+  box.replaceChildren(h('div', { class: 'lyr timed' }, bar, note, rows, foot));
   if (translating) addTranslation(box, id, l, l.lines.map((x) => x.text || ''), rows, note);
   const view = { box, rows, lines: l.lines, at: -2, free: 0 };
   for (const e of ['wheel', 'pointerdown']) box.addEventListener(e, () => { view.free = Date.now() + 4000; }, { passive: true });
