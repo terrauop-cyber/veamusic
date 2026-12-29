@@ -58,7 +58,7 @@
 
 - exe из лаунчера убран. Значок VeaMusic видят только VIP и admin; если плеера нет, лаунчер качает
   `VeaMusic.zip` через `mods-gate` (релиз `veamusic-v<версия>` в репозитории Pixel, `--latest=false`).
-- Не сделано без согласия: релиз zip (`dist\VeaMusic.zip`), деплой `mods-gate`, релиз Aptimizer 0.11.0.
+- Aptimizer 0.11.0 опубликован 30.12.2026. Не сделано: релиз zip (`dist\VeaMusic.zip`), деплой `mods-gate`.
   Нужно согласие 69studios. Сведения о «exe внутри лаунчера» выше устарели.
 
 ## Автообновление: оценка
