@@ -178,3 +178,4 @@ body.site #shell,body.site #dock{visibility:hidden}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 /* Three buttons in one row: they must neither wrap onto each other nor squeeze. */
 .opt .sizes{display:flex;flex:none;gap:6px}.opt .sizes .pill{margin:0;white-space:nowrap}
+.lyr .pick{max-width:100%;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:4px}.lyr .pill{padding:5px 12px;margin-right:6px}

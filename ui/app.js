@@ -900,6 +900,30 @@ async function lrclib(path, query, again = true) {
 }
 // Channels are not artists: "AdeleVEVO", "Rammstein Official", "Queen - Topic".
 const performer = (a) => bare(a.replace(/vevo\b/i, '').replace(/\s-\sTopic$/i, ''));
+// Remixes are mostly uploaded by whoever remade them, so the database knows the song under
+// another name. Words like these are taken off only for that second search: "AIRTEL PHONK"
+// must not turn into "airtel" for the ordinary one.
+const REMADE = /re-?mix|hard ?tekk|\btekk\b|bootleg|mash-?up|\bflip\b|\bedit\b|best part|[([][^\])]*(phonk|funk)[^\])]*[\])]/i;
+const PACED = /sped|speed up|slowed|nightcore/i;
+const songName = (title) => bare(title.replace(/\b(re-?mix|hard ?tekk|tekk|bootleg|mash-?up|best part|tik-?tok)\b/gi, ' ').replace(/(?<=\S)\s+(edit|flip)\s*$/i, ''));
+const plainOf = (x) => x.plainLyrics || parseLrc(x.syncedLyrics).map((l) => l.text).join('\n').trim();
+// Several songs can share a name. Put first the artist the upload itself mentions, then the
+// song most people have added.
+async function otherArtists(track) {
+  const parts = track.title.split(/\s[-–—]\s/);
+  const want = songName(parts.length > 1 ? parts.slice(1).join(' ') : track.title);
+  if (want.length < 4) return [];
+  const found = (await lrclib('search', { track_name: want })) || [];
+  const by = new Map();
+  for (const x of found) {
+    if (songName(x.trackName) !== want || !plainOf(x)) continue;
+    const key = bare(x.artistName).split(' ')[0];
+    by.set(key, [...(by.get(key) || []), x]);
+  }
+  const hint = ' ' + bare(track.title.replace(/[([{\])}]/g, ' ')) + ' ';
+  const named = (list) => (hint.includes(' ' + bare(list[0].artistName) + ' ') ? 1 : 0);
+  return [...by.values()].sort((a, b) => named(b) - named(a) || b.length - a.length).slice(0, 8);
+}
 async function openLyrics(track) {
   // Many uploads are called "Artist - Title", often by a channel that is neither.
   const dash = track.title.split(/\s[-–—]\s/), tries = [];
@@ -915,16 +939,34 @@ async function openLyrics(track) {
     });
     if (fits.length) break;
   }
-  const changed = /sped|speed up|slowed|nightcore/i.test(track.title);
+  const remade = REMADE.test(track.title), changed = PACED.test(track.title);
+  if (track.pick || !fits.length && (remade || changed)) {
+    const groups = await otherArtists(track);
+    if (groups.length) {
+      const all = groups.flat(), mine = all.find((x) => x.id === track.pick);
+      const list = mine ? groups.find((g) => g.includes(mine)) : groups[0];
+      const head = mine || list[0];
+      const source = `LRCLIB, возможно это ${head.artistName} — ${head.trackName}`;
+      const choices = groups.map((g) => ({ id: g[0].id, label: `${g[0].artistName} — ${g[0].trackName}`, on: g === list }));
+      // A pure change of speed keeps the lines in order; anything remade does not.
+      // Several songs of this name and nothing to tell them apart: lit lines of the wrong one would mislead.
+      const sure = mine || groups.length === 1;
+      const timed = sure && !remade && changed && list.map((x) => ({ x, lines: parseLrc(x.syncedLyrics) }))
+        .filter((c) => c.lines.length > 3).sort((a, b) => Math.abs(a.x.duration - track.dur) - Math.abs(b.x.duration - track.dur))[0];
+      const pace = timed ? track.dur / timed.x.duration : 0;
+      if (pace > 0.55 && pace < 1.8) return { lines: timed.lines.map((l) => ({ ...l, t: l.t * pace })), source: source + ', время подогнано', choices };
+      return { text: plainOf(list.find(plainOf)), source: source + '. Без подсветки: это переделанная версия', choices };
+    }
+  }
   const off = (x) => Math.abs(x.duration - track.dur);
   // Anyone can add entries: drop those whose lines run past their own song, and of several
   // that fit take the one most others agree with about where the singing starts.
   const good = fits.map((x) => ({ x, lines: parseLrc(x.syncedLyrics) })).filter(({ x, lines }) => lines.length > 3 && lines.at(-1).t <= x.duration + 3);
   const close = good.filter(({ x }) => off(x) <= 4), starts = close.map((c) => c.lines[0].t).sort((a, b) => a - b), usual = starts[starts.length >> 1];
   const best = close.sort((a, b) => Math.abs(a.lines[0].t - usual) - Math.abs(b.lines[0].t - usual) || off(a.x) - off(b.x))[0];
-  if (best) return { lines: best.lines, source: 'LRCLIB' };
+  if (best && !remade) return { lines: best.lines, source: 'LRCLIB' };
   // A sped-up or slowed version runs through the same lines at another pace.
-  const slow = changed && good.sort((a, b) => off(a.x) - off(b.x))[0], pace = slow ? track.dur / slow.x.duration : 0;
+  const slow = changed && !remade && good.sort((a, b) => off(a.x) - off(b.x))[0], pace = slow ? track.dur / slow.x.duration : 0;
   if (pace > 0.55 && pace < 1.8) return { lines: slow.lines.map((l) => ({ ...l, t: l.t * pace })), source: 'LRCLIB, время подогнано под эту версию' };
   const plain = fits.find((x) => x.plainLyrics)?.plainLyrics;
   return plain ? { text: plain, source: 'LRCLIB' } : null;
@@ -932,11 +974,11 @@ async function openLyrics(track) {
 function getLyrics() {
   const id = state.id;
   if (!lyricCache.has(id)) {
-    const track = { title: state.title, artist: state.links?.find((l) => l.page)?.text || (state.sub || '').split(/,| & | • /)[0], dur: state.dur };
+    const track = { title: state.title, artist: state.links?.find((l) => l.page)?.text || (state.sub || '').split(/,| & | • /)[0], dur: state.dur, pick: prefs.lyricPick?.[id] };
     const job = (async () => {
       let failed = false;
       const open = prefs.openLyrics ? await openLyrics(track).catch(() => { failed = true; return null; }) : null;
-      if (open?.lines) return open;
+      if (open?.lines || track.pick && open) return open;
       const other = (await ask('lyrics', { videoId: id }).catch(() => null)) || open;
       if (failed) lyricCache.delete(id); // busy or offline: ask again next time
       return other;
@@ -962,7 +1004,18 @@ async function showLyrics(box) {
   lyricViews.forEach((v) => v.box === box && lyricViews.delete(v));
   if (!l) return box.replaceChildren(empty('Текста нет', 'Не нашёл текст для этого трека.'));
   const foot = h('div', { class: 's' }, l.lines ? 'Источник: ' + l.source : (l.source || '').replace(/^(?=LRCLIB)/, 'Источник: '));
+  // Another song of the same name may be the right one; remember which for this track.
+  const other = l.choices?.length > 1 && h('select', { class: 'pick', 'aria-label': 'Другой текст', onchange: (e) => {
+    prefs.lyricPick = Object.fromEntries([...Object.entries({ ...prefs.lyricPick, [id]: +e.target.value })].slice(-200));
+    save(); lyricCache.delete(id); showLyrics(box);
+  } }, l.choices.map((c) => h('option', { value: c.id, selected: c.on }, c.label)));
+  if (other) foot.append(h('div', {}, 'Другой текст: ', other));
   if (!l.lines) return box.replaceChildren(h('div', { class: 'lyr' }, l.text, foot));
+  const shift = (by) => { prefs.lyricShift = { ...prefs.lyricShift, [id]: (prefs.lyricShift?.[id] || 0) + by }; save(); lyricCache.delete(id); showLyrics(box); };
+  foot.append(h('div', {}, h('button', { class: 'pill', onclick: () => shift(-1) }, '−1 с'), h('button', { class: 'pill', onclick: () => shift(1) }, '+1 с')));
+  const moved = prefs.lyricShift?.[id] || 0;
+  if (moved) l.lines = (l.base ||= l.lines).map((x) => ({ ...x, t: Math.max(0, x.t + moved) }));
+  else if (l.base) l.lines = l.base;
   const rows = l.lines.map((x) => h('button', { class: 'line', onclick: () => seekTo(x.t) }, x.text || '♪'));
   box.replaceChildren(h('div', { class: 'lyr timed' }, rows, foot));
   const view = { box, rows, lines: l.lines, at: -2, free: 0 };
