@@ -3,6 +3,7 @@
 //! hidden one that does the actual playback. Rust owns the window, passes messages
 //! between the two and follows Vealo's theme.
 mod download;
+mod locale;
 mod engine;
 mod hotkeys;
 mod instance;
@@ -134,6 +135,7 @@ fn asset(path: &str, pictures: &Mutex<Pictures>) -> Response<Cow<'static, [u8]>>
     let (kind, body): (&str, Cow<'static, [u8]>) = match path {
         "/" => ("text/html; charset=utf-8", include_bytes!("../ui/index.html").into()),
         "/app.css" => ("text/css; charset=utf-8", include_bytes!("../ui/app.css").into()),
+        "/i18n.js" => ("text/javascript; charset=utf-8", include_bytes!("../ui/i18n.js").into()),
         "/app.js" => ("text/javascript; charset=utf-8", include_bytes!("../ui/app.js").into()),
         "/mini" => ("text/html; charset=utf-8", include_bytes!("../ui/mini.html").into()),
         "/mini.css" => ("text/css; charset=utf-8", include_bytes!("../ui/mini.css").into()),
@@ -176,6 +178,16 @@ struct Options {
     mini_y: Option<i32>,
     /// "s", "m" or "l"; anything else means medium.
     mini_size: String,
+    /// The interface language, chosen by the page.
+    lang: String,
+    /// Its words for the menus that Windows draws.
+    labels: std::collections::HashMap<String, String>,
+}
+
+impl Options {
+    fn label<'a>(&'a self, id: &str, otherwise: &'a str) -> &'a str {
+        self.labels.get(id).map_or(otherwise, String::as_str)
+    }
 }
 
 /// The small floating player. It exists only while visible, so it costs nothing otherwise.
@@ -210,11 +222,11 @@ fn inside(at: i32, length: u32, start: i32, room: u32) -> i32 {
 
 /// Right click on the mini player. A system menu, because the smallest size has no room
 /// for one inside the page. Choices arrive as tray messages.
-fn mini_menu(mini: &Mini, on_top: bool) {
+fn mini_menu(mini: &Mini, options: &Options) {
     let menu = Menu::new();
-    let _ = menu.append(&CheckMenuItem::with_id("ontop", "Поверх всех окон", true, on_top, None));
+    let _ = menu.append(&CheckMenuItem::with_id("ontop", options.label("ontop", "Поверх всех окон"), true, options.mini_on_top, None));
     let _ = menu.append(&PredefinedMenuItem::separator());
-    let _ = menu.append(&MenuItem::with_id("mini", "Убрать мини-плеер", true, None));
+    let _ = menu.append(&MenuItem::with_id("mini", options.label("unmini", "Убрать мини-плеер"), true, None));
     // SAFETY: the handle belongs to the mini window, which outlives this call.
     unsafe { menu.show_context_menu_for_hwnd(mini.window.hwnd(), None) };
 }
@@ -339,7 +351,7 @@ fn open_mini(
     }
     let view = WebViewBuilder::new_with_web_context(context)
         .with_custom_protocol("vea".into(), move |_, req| asset(req.uri().path(), &files))
-        .with_url("vea://localhost/mini")
+        .with_url(format!("vea://localhost/mini?lang={}", options.lang))
         .with_bounds(full(&window))
         .with_transparent(true)
         .with_focused(false)
@@ -364,8 +376,9 @@ fn own_page(url: String) -> bool {
     url.starts_with("vea://localhost") || url.starts_with("http://vea.localhost")
 }
 
-/// The icon, and its mini player entry to grey out when that is switched off.
-fn tray(proxy: EventLoopProxy<Msg>, scale: f64) -> Option<(TrayIcon, MenuItem)> {
+/// The icon, and its entries: to name in the chosen language, and to grey out the mini player's.
+fn tray(proxy: EventLoopProxy<Msg>, scale: f64) -> Option<(TrayIcon, Vec<(&'static str, MenuItem)>)> {
+    let mut items = Vec::new();
     let menu = Menu::new();
     let mini = MenuItem::with_id("mini", "Мини-плеер", true, None);
     let entries = [
@@ -373,13 +386,13 @@ fn tray(proxy: EventLoopProxy<Msg>, scale: f64) -> Option<(TrayIcon, MenuItem)> 
         ("prev", "Предыдущий трек"), ("", ""), ("mini", "Мини-плеер"), ("", ""), ("quit", "Выйти"),
     ];
     for (id, text) in entries {
-        let _ = if id.is_empty() {
-            menu.append(&PredefinedMenuItem::separator())
-        } else if id == "mini" {
-            menu.append(&mini)
-        } else {
-            menu.append(&MenuItem::with_id(id, text, true, None))
-        };
+        if id.is_empty() {
+            let _ = menu.append(&PredefinedMenuItem::separator());
+            continue;
+        }
+        let item = if id == "mini" { mini.clone() } else { MenuItem::with_id(id, text, true, None) };
+        let _ = menu.append(&item);
+        items.push((id, item));
     }
     let clicks = proxy.clone();
     MenuEvent::set_event_handler(Some(Arc::new(move |e: MenuEvent| {
@@ -398,7 +411,7 @@ fn tray(proxy: EventLoopProxy<Msg>, scale: f64) -> Option<(TrayIcon, MenuItem)> 
         .with_icon(tray_icon::Icon::from_resource(1, Some((size, size))).ok()?)
         .build()
         .ok()?;
-    Some((icon, mini))
+    Some((icon, items))
 }
 
 /// Keeps the reasons YouTube gave for refusing something, for finding bugs later.
@@ -433,7 +446,8 @@ fn main() {
     }
     if let Err(e) = run() {
         loader::show_error(&format!(
-            "Не удалось запустить WebView2.\nПроверь, что установлен Microsoft Edge WebView2 Runtime.\n\n{e}"
+            "Не удалось запустить WebView2.\nПроверь, что установлен Microsoft Edge WebView2 Runtime.\n\n\
+             WebView2 did not start. Check that Microsoft Edge WebView2 Runtime is installed.\n\n{e}"
         ));
         std::process::exit(1);
     }
@@ -478,6 +492,7 @@ fn run() -> wry::Result<()> {
     let ui = WebViewBuilder::new_with_web_context(&mut context)
         .with_custom_protocol("vea".into(), move |_, req| asset(req.uri().path(), &files))
         .with_url("vea://localhost/")
+        .with_initialization_script(locale::script())
         // Singing along: our own page asks only after the user presses the button.
         .with_permission_handler(|kind| match kind {
             PermissionKind::Microphone => PermissionResponse::Allow,
@@ -546,7 +561,7 @@ fn run() -> wry::Result<()> {
     let mut keys = hotkeys::Hotkeys::default();
 
     let mini_proxy = events.create_proxy();
-    let (tray, tray_mini) = tray(events.create_proxy(), window.scale_factor()).unzip();
+    let (tray, tray_items) = tray(events.create_proxy(), window.scale_factor()).unzip();
     let mut options = Options::default();
     let mut mini: Option<Mini> = None;
     let mut mini_pinned = false; // opened by hand, so it stays when the main window returns
@@ -664,7 +679,7 @@ fn run() -> wry::Result<()> {
                 "download" => download_current(&state, ui),
                 "menu" => {
                     if let Some(m) = &mini {
-                        mini_menu(m, options.mini_on_top);
+                        mini_menu(m, &options);
                     }
                 }
                 "close" => act = mini.is_some().then_some(Act::Mini),
@@ -719,6 +734,8 @@ fn run() -> wry::Result<()> {
                     post(ui, &json!({"type": "about", "version": env!("CARGO_PKG_VERSION"), "webview": engine,
                         "gpu": !browser_args().contains("--disable-gpu")}));
                     post(player, &json!({"cmd": "hello"}));
+                    // The page may have been reloaded in another language: it has forgotten this.
+                    post(ui, &json!({"type": "mini", "open": mini.is_some()}));
                 }
                 "player" => post(player, &v["msg"]),
                 "site" => {
@@ -758,12 +775,21 @@ fn run() -> wry::Result<()> {
                 "download" => download_current(&state, ui),
                 "options" => {
                     let size = options.mini_size.clone();
+                    let lang = options.lang.clone();
                     options = serde_json::from_value(v["options"].clone()).unwrap_or_default();
-                    if let Some(item) = &tray_mini {
-                        item.set_enabled(options.mini_enabled);
+                    for (id, item) in tray_items.iter().flatten() {
+                        if let Some(text) = options.labels.get(*id) {
+                            item.set_text(text);
+                        }
+                        if *id == "mini" {
+                            item.set_enabled(options.mini_enabled);
+                        }
                     }
                     if let Some(m) = &mini {
                         m.window.set_always_on_top(options.mini_on_top);
+                        if lang != options.lang {
+                            let _ = m.view.load_url(&format!("vea://localhost/mini?lang={}", options.lang));
+                        }
                         if size != options.mini_size {
                             resize_mini(m, &options.mini_size);
                         }

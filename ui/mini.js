@@ -17,7 +17,7 @@ function tick() {
   $('#seek').value = v; fill(v);
   $('#t0').textContent = time(t); $('#t1').textContent = time(state.dur);
 }
-function subtitle() { if (!hint) $('#sub').textContent = state.sub || 'Выбери трек в VeaMusic'; }
+function subtitle() { if (!hint) $('#sub').textContent = state.sub || tx('Выбери трек в VeaMusic'); }
 // A long title slides to its end and back once, and again whenever the mouse comes over.
 let shownTitle = '';
 function slide() { const t = $('#title'); t.classList.remove('run'); void t.offsetWidth; t.classList.add('run'); }
@@ -48,7 +48,7 @@ function paintQueue({ items = [], at }) {
     row.onclick = () => post({ op: 'jump', index: n });
     return row;
   });
-  $('#queue').replaceChildren(...(rows.length ? rows : [Object.assign(document.createElement('p'), { textContent: 'Очередь пуста' })]));
+  $('#queue').replaceChildren(...(rows.length ? rows : [Object.assign(document.createElement('p'), { textContent: tx('Очередь пуста') })]));
   showCurrent();
 }
 function showCurrent() {
@@ -62,11 +62,11 @@ window.__vea = (m) => {
   if (m?.type === 'queue') paintQueue(m);
   if (m?.type !== 'state') return;
   if (m.art !== state.art) paintCover(m.art);
-  if (hint && m.volume !== state.volume) $('#sub').textContent = `Громкость ${Math.round(m.volume)}%`;
+  if (hint && m.volume !== state.volume) $('#sub').textContent = tx('Громкость {0}%', Math.round(m.volume));
   state = m; stamp = performance.now();
   $('#download').disabled = m.ad || !m.id;
   if (document.activeElement !== $('#vol')) paintVolume(m.volume ?? 100);
-  const title = m.ad ? 'Реклама' : m.title || 'Ничего не играет';
+  const title = m.ad ? tx('Реклама') : m.title || tx('Ничего не играет');
   if (title !== shownTitle) { shownTitle = title; $('#title span').textContent = title; $('#title').title = title; measure(); }
   subtitle();
   if (performance.now() > guess) face(m.playing);
@@ -128,7 +128,7 @@ addEventListener('wheel', (e) => {
   wheel -= e.deltaMode ? e.deltaY * 33 : e.deltaY;
   for (; Math.abs(wheel) >= 100; wheel -= Math.sign(wheel) * 100) act(wheel > 0 ? 'volup' : 'voldown');
   clearTimeout(hint); hint = setTimeout(() => { hint = 0; subtitle(); }, 1300);
-  $('#sub').textContent = `Громкость ${Math.round(state.volume ?? 100)}%`;
+  $('#sub').textContent = tx('Громкость {0}%', Math.round(state.volume ?? 100));
 });
 addEventListener('keydown', (e) => { if (e.code === 'Space' && e.target.tagName !== 'BUTTON') { e.preventDefault(); $('#play').click(); } });
 addEventListener('contextmenu', (e) => { e.preventDefault(); post({ op: 'menu' }); });

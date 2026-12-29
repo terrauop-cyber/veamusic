@@ -21,6 +21,7 @@
 | `src/instance.rs` | Не даёт открыть второй клиент, а показывает уже запущенный |
 | `ui/mini.*` | Плавающий мини-плеер |
 | `build.rs`, `tools/make_icon.py` | Иконка: рисование и вставка в `.exe` |
+| `ui/i18n.js` | Языки интерфейса: словарь и выбор по стране Windows (`src/locale.rs`) |
 | `src/download.rs` | Кнопка «Скачать»: открывает ytgogo.com со ссылкой на трек в браузере |
 | `src/mixer.rs` | Имя и иконка VeaMusic в микшере громкости |
 | `src/loader.rs` | Встроенный `WebView2Loader.dll` (Microsoft), чтобы хватало одного `.exe` |
