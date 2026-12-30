@@ -233,6 +233,17 @@
         .map((c) => text((c.searchSuggestionRenderer || c.historySuggestionRenderer)?.suggestion))
         .filter(Boolean);
     },
+    // The text under a video, where long mixes list their songs.
+    // YouTube Music does not pass the description on. YouTube itself does, and needs no
+    // account for it, so no cookies are sent.
+    async description({ videoId }) {
+      const r = await fetch('/youtubei/v1/player?prettyPrint=false', {
+        method: 'POST', credentials: 'omit', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ context: { client: { clientName: 'WEB', clientVersion: '2.20261220.00.00' } }, videoId }),
+      });
+      if (!r.ok) throw new Error('player ' + r.status);
+      return (await r.json()).videoDetails?.shortDescription ?? '';
+    },
     async lyrics({ videoId }) {
       const j = await fetchApi('/next', { videoId });
       const tabs = j.contents?.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer

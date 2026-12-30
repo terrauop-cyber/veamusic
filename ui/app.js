@@ -44,6 +44,7 @@ const ICONS = {
   sliders: '<path d="M6 4v7M6 15v5M12 4v3M12 11v9M18 4v9M18 17v3M4 13h4M10 9h4M16 15h4"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3.500v2.700M12 17.800v2.700M3.500 12h2.700M17.800 12h2.700M6 6l1.900 1.900M16.100 16.100L18 18M18 6l-1.900 1.900M7.900 16.100L6 18"/>',
   download: '<path d="M12 4v11M7 10.500l5 5 5-5M5 20h14"/>',
+  picture: '<rect x="3.500" y="5" width="17" height="14" rx="2.500"/><circle cx="9" cy="10" r="1.600"/><path d="M5 17l5-4.500 3.500 3 3-2.500 3.500 3"/>',
   mini: '<rect x="3.500" y="5" width="17" height="14" rx="2.500"/><rect class="f" x="11.500" y="12" width="6.500" height="4.500" rx="1"/>',
   min: '<path d="M5 12h14"/>', max: '<rect x="5.500" y="5.500" width="13" height="13" rx="2"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>',
 };
@@ -65,7 +66,7 @@ const waiting = new Map(), backlog = [];
 const forward = (msg) => post({ op: 'player', msg });
 function send(cmd, args = {}) { ready ? forward({ cmd, ...args }) : toast(tx('YouTube Music ещё загружается')); }
 // Requests that only read may be sent again; repeating a write could add a track twice.
-const READS = ['browse', 'more', 'search', 'suggest', 'lyrics', 'playlists'];
+const READS = ['browse', 'more', 'search', 'suggest', 'lyrics', 'playlists', 'description'];
 function ask(cmd, args = {}) {
   return new Promise((ok, fail) => {
     const req = ++seq;
@@ -140,6 +141,7 @@ function applyTheme() {
   root.style.colorScheme = light ? 'light' : 'dark';
   root.dataset.style = style;
   sendLook();
+  snow.restart();
   const w = $('#wall');
   if (wall && w.dataset.v !== pic) { w.dataset.v = pic; w.onload = () => w.classList.toggle('on', prefs.wall); shrink(pic).then((small) => { if (w.dataset.v === pic) w.src = small; }); }
   else w.classList.toggle('on', wall && w.complete);
@@ -580,6 +582,8 @@ function settingsPage() {
   Object.entries(I18N.LANGS).map(([code, name]) => h('option', { value: code, selected: prefs.lang === code }, name)));
   return [h('h1', {}, tx('Настройки')),
     h('label', { class: 'opt' }, h('span', {}, tx('Язык'), h('small', {}, tx('Определяется по стране и языкам Windows'))), language),
+    h('label', { class: 'opt' }, h('span', {}, tx('Какую ссылку копировать'), h('small', {}, tx('Кнопка под обложкой и горячая клавиша'))), h('select', { class: 'pick', 'aria-label': tx('Какую ссылку копировать'), onchange: (e) => { prefs.linkType = e.target.value; save(); } }, Object.entries(LINKS).map(([k, [name]]) => h('option', { value: k, selected: (prefs.linkType || 'discord') === k }, name)))),
+    h('label', { class: 'opt' }, h('span', {}, tx('Новогодний снег'), h('small', {}, tx('Лёгкий снег поверх окна. Замирает, когда окно не на переднем плане'))), h('input', { type: 'checkbox', checked: snow.wanted(), onchange: (e) => { prefs.snow = e.target.checked; save(); snow.sync(); } })),
     h('h2', {}, tx('Трей')),
     opt('closeToTray', tx('Крестик прячет в трей'), tx('Музыка играет дальше. Выйти совсем: правый клик по значку в трее, «Выйти»')),
     opt('minToTray', tx('Сворачивать тоже в трей'), tx('Кнопка «Свернуть» убирает окно с панели задач')),
@@ -597,7 +601,8 @@ function settingsPage() {
     h('h2', {}, tx('Аккаунт')),
     h('p', { class: 's', style: 'white-space:normal;margin-bottom:12px' }, logged ? tx('Вход выполнен.') : tx('Вход не выполнен. Если он не получается, пришли отчёт: в нём версии и шаги входа, без почты и пароля.')),
     !logged && h('button', { class: 'pill main', onclick: login }, icon('user'), tx('Войти')),
-    h('button', { class: 'pill', onclick: () => { copiedText = tx('Отчёт скопирован'); post({ op: 'copy', text: report() }); } }, icon('copy'), tx('Отчёт о входе'))].filter(Boolean);
+    h('button', { class: 'pill', onclick: () => { copiedText = tx('Отчёт скопирован'); post({ op: 'copy', text: report() }); } }, icon('copy'), tx('Отчёт о входе')),
+    versionRow()].filter(Boolean);
 }
 
 /* ---------- playlist picker ---------- */
@@ -683,7 +688,7 @@ const ACTIONS = [
   ['play', tx('Пауза и воспроизведение'), 'Ctrl+Alt+KeyP'], ['next', tx('Следующий трек'), 'Ctrl+Alt+ArrowRight'], ['prev', tx('Предыдущий трек'), 'Ctrl+Alt+ArrowLeft'],
   ['volup', tx('Громче'), 'Ctrl+Alt+ArrowUp'], ['voldown', tx('Тише'), 'Ctrl+Alt+ArrowDown'], ['mute', tx('Выключить звук'), 'Ctrl+Alt+Digit0'],
   ['seekfwd', tx('Вперёд на 10 секунд'), 'Ctrl+Alt+Period'], ['seekback', tx('Назад на 10 секунд'), 'Ctrl+Alt+Comma'],
-  ['like', tx('Нравится'), 'Ctrl+Alt+KeyL'], ['share', tx('Скопировать m!play для Discord'), 'Ctrl+Alt+KeyD'],
+  ['like', tx('Нравится'), 'Ctrl+Alt+KeyL'], ['share', tx('Скопировать ссылку'), 'Ctrl+Alt+KeyD'],
   ['shuffle', tx('Перемешать'), ''], ['repeat', tx('Повтор'), ''], ['window', tx('Показать или свернуть окно'), 'Ctrl+Alt+KeyY'], ['mini', tx('Мини-плеер'), 'Ctrl+Alt+KeyI'],
 ];
 let taken = [], recording = null;
@@ -835,7 +840,7 @@ function onState(s) {
   $('#d-title').textContent = s.ad ? tx('Реклама') : s.title || tx('Ничего не играет');
   if (changed) $('#d-sub').replaceChildren(...(s.links?.length ? linked({ links: s.links, sub: s.sub }) : [s.sub]));
   setIcon($('#play'), s.playing ? 'pause' : 'play'); $('#play').classList.toggle('wait', s.buffering);
-  $('#like').classList.toggle('on', s.liked); $('#like').disabled = !logged || !s.id; $('#share').disabled = $('#addto').disabled = !s.id; $('#download').disabled = !s.id || !!s.ad;
+  $('#like').classList.toggle('on', s.liked); $('#like').disabled = !logged || !s.id; $('#share').disabled = $('#addto').disabled = !s.id; $('#download').disabled = !s.id || !!s.ad; $('#cover-save').disabled = !s.art || !!s.ad;
   $('#shuffle').classList.toggle('on', s.shuffle);
   $('#repeat').classList.toggle('on', s.repeat !== 'NONE'); setIcon($('#repeat'), s.repeat === 'ONE' ? 'repeat1' : 'repeat');
   $('#seek').disabled = s.ad;
@@ -856,6 +861,7 @@ function onState(s) {
 }
 function tick() {
   const t = Math.min(state.dur || 0, base + passed()), k = $('#seek');
+  followParts();
   followLyrics(t);
   if (seeking) return;
   k.value = state.dur ? (t / state.dur) * 1000 : 0; fill(k);
@@ -878,6 +884,7 @@ async function side() {
   }
   if (!state.id) return box.replaceChildren(empty(tx('Текста нет'), tx('Сначала включи трек.')));
   if (lyricsFor === state.id) return;
+  delete box.dataset.part;
   lyricsFor = state.id;
   showLyrics(box);
 }
@@ -910,15 +917,25 @@ const performer = (a) => bare(a.replace(/vevo\b/i, '').replace(/\s-\sTopic$/i, '
 // Remixes are mostly uploaded by whoever remade them, so the database knows the song under
 // another name. Words like these are taken off only for that second search: "AIRTEL PHONK"
 // must not turn into "airtel" for the ordinary one.
-const REMADE = /re-?mix|hard ?tekk|\btekk\b|bootleg|mash-?up|\bflip\b|\bedit\b|best part|[([][^\])]*(phonk|funk)[^\])]*[\])]/i;
+const REMADE = /re-?mix|ремикс|hard ?tekk|\btekk\b|bootleg|mash-?up|\bflip\b|\bedit\b|best part|extended|club mix|[([][^\])]*(phonk|funk|cover|кавер)[^\])]*[\])]/i;
 const PACED = /sped|speed up|slowed|nightcore/i;
-const songName = (title) => bare(title.replace(/\b(re-?mix|hard ?tekk|tekk|bootleg|mash-?up|best part|tik-?tok)\b/gi, ' ').replace(/(?<=\S)\s+(edit|flip)\s*$/i, ''));
+const songName = (title) => bare(title.replace(/\b(re-?mix|hard ?tekk|tekk|bootleg|mash-?up|best part|tik-?tok|extended|club mix)\b|(?<!\p{L})(ремикс|кавер)(?!\p{L})/giu, ' ').replace(/(?<=\S)\s+(edit|flip)\s*$/i, ''));
+// Uploaders add their own tails after a bar, and tags.
+// "Song - Slowed — Artist": how the song was changed is not one of its names.
+const PACE_TAIL = /\s[-–—]\s(?:(?:super|ultra)\s+)?(?:slowed|sped up|speed up)(?:\s*(?:\+|&|and)\s*reverb(?:ed)?)?(?=\s[-–—]\s|$)/gi;
+const untail = (title) => title.split(/\s(?:\||\/\/)\s/)[0].replace(/#\S+/g, ' ').replace(PACE_TAIL, '').trim();
+// "Song - DJ Someone Remix" names the song first; "Artist - Song" names it second.
+function songPart(title) {
+  const parts = untail(title).split(/\s[-–—]\s/);
+  if (parts.length < 2) return parts[0];
+  const rest = parts.slice(1).join(' ');
+  return parts.length === 2 && REMADE.test(parts[1]) && !/[([]/.test(parts[1]) ? parts[0] : rest;
+}
 const plainOf = (x) => x.plainLyrics || parseLrc(x.syncedLyrics).map((l) => l.text).join('\n').trim();
 // Several songs can share a name. Put first the artist the upload itself mentions, then the
 // song most people have added.
 async function otherArtists(track) {
-  const parts = track.title.split(/\s[-–—]\s/);
-  const want = songName(parts.length > 1 ? parts.slice(1).join(' ') : track.title);
+  const want = songName(songPart(track.title));
   if (want.length < 4) return [];
   const found = (await lrclib('search', { track_name: want })) || [];
   const by = new Map();
@@ -932,23 +949,36 @@ async function otherArtists(track) {
   const named = (list) => (hint.includes(' ' + bare(list[0].artistName) + ' ') ? 1 : 0);
   return [...by.values()].sort((a, b) => named(b) - named(a) || b.length - a.length).slice(0, 8);
 }
-async function openLyrics(track) {
+// Who might be singing and what the song might be called, the likeliest first.
+function guesses(track) {
   // Many uploads are called "Artist - Title", often by a channel that is neither.
-  const dash = track.title.split(/\s[-–—]\s/), tries = [];
-  if (dash.length > 1) tries.push([performer(dash[0]), bare(dash.slice(1).join(' '))]);
-  tries.push([performer(track.artist), bare(track.title) || track.title]);
+  const dash = untail(track.title).split(/\s[-–—]\s/), tries = [];
+  const add = (who, want) => {
+    for (const one of [who, who.split(/\s(?:x|х|vs\.?|&|and|и)\s|\s*[,;]\s*/i)[0]]) {
+      const pair = [performer(one), want];
+      if (pair[0] && pair[1] && !tries.some((t) => t[0] === pair[0] && t[1] === pair[1])) tries.push(pair);
+    }
+  };
+  if (dash.length > 1) add(dash[0], songName(dash.slice(1).join(' ')));
+  add(track.artist, bare(untail(track.title)) || track.title);
+  add(track.artist, songName(songPart(track.title)));
+  // And the other way round: "Title - Artist".
+  if (dash.length === 2) add(dash[1], songName(dash[0]));
+  return tries;
+}
+async function openLyrics(track) {
+  const tries = guesses(track);
   let fits = [];
   for (const [who, want] of tries) {
-    if (!who || !want) continue;
     const found = (await lrclib('search', { track_name: want, artist_name: who })) || [];
     fits = found.filter((x) => {
       const by = bare(x.artistName), name = bare(x.trackName);
-      return (name === want || name.startsWith(want + ' ') || name.endsWith(' ' + want)) && (by.includes(who) || who.includes(by));
+      return (name === want || name.startsWith(want + ' ') || name.endsWith(' ' + want)) && (by.includes(who) || by && who.includes(by));
     });
     if (fits.length) break;
   }
   const remade = REMADE.test(track.title), changed = PACED.test(track.title);
-  if (track.pick || !fits.length && (remade || changed)) {
+  if (track.pick || !fits.length && (remade || changed || track.guess)) {
     const groups = await otherArtists(track);
     if (groups.length) {
       const all = groups.flat(), mine = all.find((x) => x.id === track.pick);
@@ -958,7 +988,7 @@ async function openLyrics(track) {
       const choices = groups.map((g) => ({ id: g[0].id, label: `${g[0].artistName} — ${g[0].trackName}`, on: g === list }));
       // A pure change of speed keeps the lines in order; anything remade does not.
       // Several songs of this name and nothing to tell them apart: lit lines of the wrong one would mislead.
-      const sure = mine || groups.length === 1;
+      const sure = mine || groups.length === 1 && !track.guess;
       const timed = sure && !remade && changed && list.map((x) => ({ x, lines: parseLrc(x.syncedLyrics) }))
         .filter((c) => c.lines.length > 3).sort((a, b) => Math.abs(a.x.duration - track.dur) - Math.abs(b.x.duration - track.dur))[0];
       const pace = timed ? track.dur / timed.x.duration : 0;
@@ -967,6 +997,14 @@ async function openLyrics(track) {
     }
   }
   const off = (x) => Math.abs(x.duration - track.dur);
+  // Inside a mix a song starts where the list says and may be cut short: light the lines
+  // only when its length is near that of the whole song.
+  if (track.part) {
+    const whole = fits.map((x) => ({ x, lines: parseLrc(x.syncedLyrics) })).filter((c) => c.lines.length > 3).sort((a, b) => off(a.x) - off(b.x))[0];
+    if (whole && !changed && !remade && off(whole.x) <= 20) return { lines: whole.lines, source: 'LRCLIB' };
+    const text = fits.map(plainOf).find(Boolean);
+    return text ? { text, source: 'LRCLIB' } : null;
+  }
   // Anyone can add entries: drop those whose lines run past their own song, and of several
   // that fit take the one most others agree with about where the singing starts.
   const good = fits.map((x) => ({ x, lines: parseLrc(x.syncedLyrics) })).filter(({ x, lines }) => lines.length > 3 && lines.at(-1).t <= x.duration + 3);
@@ -979,23 +1017,87 @@ async function openLyrics(track) {
   const plain = fits.find((x) => x.plainLyrics)?.plainLyrics;
   return plain ? { text: plain, source: 'LRCLIB' } : null;
 }
-function getLyrics() {
-  const id = state.id;
+// The same song as YouTube Music itself has it: for remixes and songs inside mixes,
+// where the upload that plays has no words of its own.
+async function originalLyrics(track) {
+  for (const [who, want] of guesses(track).slice(0, 3)) {
+    const found = await ask('search', { query: `${who} ${want}`, params: FILTERS[1][1] });
+    const hit = found.sections.flatMap((s) => s.items).find((i) => {
+      const by = bare(i.sub || '');
+      return i.play?.videoId && songName(i.title) === want && who.split(' ').some((w) => w.length > 2 && by.includes(w));
+    });
+    if (!hit) continue;
+    const words = await ask('lyrics', { videoId: hit.play.videoId });
+    return words && { text: words.text, source: tx('YouTube Music, оригинал: {0}', hit.title) };
+  }
+  return null;
+}
+// Every place in turn, the surest first. A part of a mix has no video of its own.
+async function findLyrics(track) {
+  let failed = false;
+  const quiet = (job) => job.catch(() => { failed = true; return null; });
+  const open = prefs.openLyrics ? await quiet(openLyrics(track)) : null;
+  if (open?.lines || track.pick && open) return { found: open };
+  const own = track.part ? null : await quiet(ask('lyrics', { videoId: track.videoId }));
+  let found = own || open || await quiet(originalLyrics(track));
+  // Last, the same title under any artist, marked as a guess.
+  // Not for a song of a mix that names its artist: another artist's words would mislead.
+  if (!found && prefs.openLyrics && !(track.part && /\s[-–—]\s/.test(track.title))) found = await quiet(openLyrics({ ...track, guess: true }));
+  return { found, failed };
+}
+function getLyrics(part) {
+  const id = part.key;
   if (!lyricCache.has(id)) {
-    const track = { title: state.title, artist: state.links?.find((l) => l.page)?.text || (state.sub || '').split(/,| & | • /)[0], dur: state.dur, pick: prefs.lyricPick?.[id] };
-    const job = (async () => {
-      let failed = false;
-      const open = prefs.openLyrics ? await openLyrics(track).catch(() => { failed = true; return null; }) : null;
-      if (open?.lines || track.pick && open) return open;
-      const other = (await ask('lyrics', { videoId: id }).catch(() => null)) || open;
-      if (failed) lyricCache.delete(id); // busy or offline: ask again next time
-      return other;
-    })();
+    const artist = state.links?.find((l) => l.page)?.text || (state.sub || '').split(/,| & | • /)[0];
+    const track = part.entry ? { title: part.entry.name, artist: '', dur: part.entry.dur, part: true, pick: prefs.lyricPick?.[id] }
+      : { videoId: state.id, title: state.title, artist, dur: state.dur, pick: prefs.lyricPick?.[id] };
+    const job = findLyrics(track).then(({ found, failed }) => {
+      if (failed && !found) lyricCache.delete(id); // busy or offline: ask again next time
+      return found;
+    });
     lyricCache.set(id, job);
     if (lyricCache.size > 60) lyricCache.delete(lyricCache.keys().next().value);
     job.then((l) => l || lyricCache.delete(id), () => lyricCache.delete(id));
   }
   return lyricCache.get(id);
+}
+/* ---------- which song of a long mix ---------- */
+const lists = new Map();
+let chosen = {}; // picked by hand in a list without times
+const LONG = 8 * 60;
+async function listFor(id, length) {
+  if (length < LONG) return [];
+  if (!lists.has(id)) {
+    const about = await ask('description', { videoId: id }).catch(() => null);
+    if (about == null) return [];
+    lists.set(id, tracklist(about, length));
+    if (lists.size > 40) lists.delete(lists.keys().next().value);
+  }
+  return lists.get(id);
+}
+// What the lyrics are for right now: the whole track, or one song of its list.
+function partNow(id) {
+  const list = lists.get(id);
+  if (!list?.length) return { key: id };
+  const n = list[0].start === null ? chosen[id] : Math.max(-1, list.findLastIndex((e) => e.start <= now() + 0.5));
+  return { key: n >= 0 ? `${id}#${n}` : id, n, entry: list[n], list };
+}
+// The mix has moved on to its next song: both views follow.
+function followParts() {
+  if (!state.id || state.ad || !lists.get(state.id)?.length) return;
+  const key = partNow(state.id).key;
+  if (tab === 'lyrics' && $('#side').dataset.part && $('#side').dataset.part !== key) showLyrics($('#side'));
+  if (staged && $('#s-lyrics').dataset.part && $('#s-lyrics').dataset.part !== key) showLyrics($('#s-lyrics'));
+}
+function partPicker(box, id, part) {
+  if (!part.list) return null;
+  const timed = part.list[0].start !== null;
+  return h('select', { class: 'pick part', 'aria-label': tx('Трек из сборника'), onchange: (e) => {
+    const n = +e.target.value;
+    if (timed) seekTo(part.list[n].start); else chosen[id] = n;
+    showLyrics(box);
+  } }, !timed && part.n === undefined && h('option', { value: '', selected: true, disabled: true }, tx('Выбери трек из сборника')),
+  part.list.map((e, n) => h('option', { value: n, selected: n === part.n }, (timed ? time(e.start) + ' ' : '') + e.name)));
 }
 const lyricViews = new Set();
 /* ---------- translation of the lyrics ---------- */
@@ -1058,27 +1160,37 @@ async function showLyrics(box) {
   }
   if (box.dataset.track !== id || state.id !== id) return;
   box.replaceChildren(empty(tx('Ищу текст'), ''));
-  const l = await getLyrics().catch(() => null);
-  if (box.dataset.track !== id) return;
+  await listFor(id, state.dur);
+  if (box.dataset.track !== id || state.id !== id) return;
+  const part = partNow(id), key = box.dataset.part = part.key;
+  const picker = partPicker(box, id, part);
+  // A list without times and nothing picked yet: there is no telling which song this is.
+  if (part.list && part.n === undefined) {
+    lyricViews.forEach((v) => v.box === box && lyricViews.delete(v));
+    return box.replaceChildren(h('div', { class: 'lyr' }, picker));
+  }
+  const l = await getLyrics(part).catch(() => null);
+  if (box.dataset.track !== id || box.dataset.part !== key) return;
   lyricViews.forEach((v) => v.box === box && lyricViews.delete(v));
-  if (!l) return box.replaceChildren(empty(tx('Текста нет'), tx('Не нашёл текст для этого трека.')));
+  if (!l) return box.replaceChildren(...[picker && h('div', { class: 'lyr' }, picker), empty(tx('Текста нет'), tx('Не нашёл текст для этого трека.'))].filter(Boolean));
   const foot = h('div', { class: 's' }, l.lines ? tx('Источник: ') + l.source : (l.source || '').replace(/^(?=LRCLIB)/, tx('Источник: ')));
   // Another song of the same name may be the right one; remember which for this track.
   const other = l.choices?.length > 1 && h('select', { class: 'pick', 'aria-label': tx('Другой текст'), onchange: (e) => {
-    prefs.lyricPick = Object.fromEntries([...Object.entries({ ...prefs.lyricPick, [id]: +e.target.value })].slice(-200));
-    save(); lyricCache.delete(id); showLyrics(box);
+    prefs.lyricPick = Object.fromEntries([...Object.entries({ ...prefs.lyricPick, [key]: +e.target.value })].slice(-200));
+    save(); lyricCache.delete(key); showLyrics(box);
   } }, l.choices.map((c) => h('option', { value: c.id, selected: c.on }, c.label)));
   if (other) foot.append(h('div', {}, tx('Другой текст: '), other));
-  const note = h('div', { class: 's' }), bar = h('div', { class: 'tr-bar' }, translateButton(box));
+  const note = h('div', { class: 's' }), bar = h('div', { class: 'tr-bar' }, translateButton(box), picker);
   if (!l.lines) {
     const texts = l.text.split('\n'), plain = texts.map((x) => h('div', {}, x || ' '));
     box.replaceChildren(h('div', { class: 'lyr plain' }, bar, note, plain, foot));
     if (translating) addTranslation(box, id, l, texts, plain, note);
     return;
   }
-  const shift = (by) => { prefs.lyricShift = { ...prefs.lyricShift, [id]: (prefs.lyricShift?.[id] || 0) + by }; save(); showLyrics(box); };
+  const shift = (by) => { prefs.lyricShift = { ...prefs.lyricShift, [key]: (prefs.lyricShift?.[key] || 0) + by }; save(); showLyrics(box); };
   foot.append(h('div', {}, h('button', { class: 'pill', onclick: () => shift(-1) }, tx('−1 с')), h('button', { class: 'pill', onclick: () => shift(1) }, tx('+1 с'))));
-  const moved = prefs.lyricShift?.[id] || 0;
+  // In a mix the lines count from where the song starts.
+  const moved = (prefs.lyricShift?.[key] || 0) + (part.entry?.start || 0);
   if (moved) l.lines = (l.base ||= l.lines).map((x) => ({ ...x, t: Math.max(0, x.t + moved) }));
   else if (l.base) l.lines = l.base;
   const rows = l.lines.map((x) => h('button', { class: 'line', onclick: () => seekTo(x.t) }, x.text || '♪'));
@@ -1365,6 +1477,7 @@ function site(on) {
   if (!on && signingIn && !logged) post({ op: 'reload' });
   signingIn = on && !logged; note(''); document.body.classList.toggle('site', on); $('#site-back').hidden = !on;
   post({ op: 'site', show: on });
+  snow.sync();
 }
 function login() { site(true); post({ op: 'login' }); }
 function note(text) { $('#site-note').textContent = text; }
@@ -1400,7 +1513,8 @@ window.__vea = (m) => {
   else if (m.type === 'engine') readEngine(m.wallpaper);
   else if (m.type === 'hotkey') DO[m.action]?.();
   else if (m.type === 'visit') onVisit(m);
-  else if (m.type === 'about') { about = m; effects.sync(); }
+  else if (m.type === 'about') { about = m; effects.sync(); $('#version')?.replaceWith(versionRow()); }
+  else if (m.type === 'cover') toast(m.ok ? tx('Обложка сохранена в «Загрузки»') : tx('Не удалось скачать обложку'));
   else if (m.type === 'seek') { base = Math.max(0, Math.min((state.dur || 1) - 1, m.to)); stamp = performance.now(); tick(); send('seek', { to: base }); }
   else if (m.type === 'hidden') stopSinging();
   else if (m.type === 'mini') { miniOpen = m.open; $('[data-win=mini]').classList.toggle('on', m.open); if (route?.settings) show(); }
@@ -1413,7 +1527,7 @@ window.__vea = (m) => {
   else if (m.type === 'keys') { const was = taken.join(); if (!recording) taken = m.failed; if (route?.keys && !recording && was !== taken.join()) show(); }
   else if (m.type === 'melody') onMelody(m.guess);
   else if (m.type === 'spectrum') { bars = m.bars; drawEq?.(); }
-  else if (m.type === 'focus') { focused = m.on; effects.focus(m.on); }
+  else if (m.type === 'focus') { focused = m.on; effects.focus(m.on); snow.window(m.on); }
   else if (m.type === 'ready') {
     const was = logged, first = !ready;
     ready = true; logged = m.logged; drawRail();
@@ -1436,7 +1550,9 @@ $('#expand').onclick = () => stage(!staged);
 $('#addto').onclick = (e) => state.id && openPicker(e.currentTarget, { id: state.id, title: state.title });
 setIcon($('#download'), 'download');
 $('#download').onclick = () => post({ op: 'download' });
-$('#share').onclick = () => { copiedText = tx('Скопировано: вставь в Discord'); post({ op: 'copy', text: `m!play https://www.youtube.com/watch?v=${state.id}` }); };
+$('#share').onclick = shareLink;
+setIcon($('#cover-save'), 'picture');
+$('#cover-save').onclick = saveCover;
 $('#back').onclick = () => trail.length && go(trail.pop(), true);
 $('#site-back').onclick = () => site(false);
 $('#seek').oninput = (e) => { seeking = true; fill(e.target); $('#t0').textContent = time((e.target.value / 1000) * state.dur); };

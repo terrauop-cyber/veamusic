@@ -2,6 +2,7 @@
 //! VeaMusic: our own UI in one WebView2, the official YouTube Music page in a second,
 //! hidden one that does the actual playback. Rust owns the window, passes messages
 //! between the two and follows Vealo's theme.
+mod cover;
 mod download;
 mod locale;
 mod engine;
@@ -61,6 +62,8 @@ fn browser_args() -> &'static str {
     })
 }
 const PLAYER_HOST: &str = "music.youtube.com";
+/// Where new versions are published.
+const RELEASES: &str = "https://github.com/terrauop-cyber/veamusic/releases/latest";
 /// Height of the UI's title bar, which stays visible above the official page.
 const TITLEBAR: f64 = 44.0;
 
@@ -136,6 +139,7 @@ fn asset(path: &str, pictures: &Mutex<Pictures>) -> Response<Cow<'static, [u8]>>
         "/" => ("text/html; charset=utf-8", include_bytes!("../ui/index.html").into()),
         "/app.css" => ("text/css; charset=utf-8", include_bytes!("../ui/app.css").into()),
         "/i18n.js" => ("text/javascript; charset=utf-8", include_bytes!("../ui/i18n.js").into()),
+        "/extras.js" => ("text/javascript; charset=utf-8", include_bytes!("../ui/extras.js").into()),
         "/app.js" => ("text/javascript; charset=utf-8", include_bytes!("../ui/app.js").into()),
         "/mini" => ("text/html; charset=utf-8", include_bytes!("../ui/mini.html").into()),
         "/mini.css" => ("text/css; charset=utf-8", include_bytes!("../ui/mini.css").into()),
@@ -773,6 +777,15 @@ fn run() -> wry::Result<()> {
                     post(ui, &json!({"type": "copied", "ok": ok}));
                 }
                 "download" => download_current(&state, ui),
+                "cover" => {
+                    let name = v["name"].as_str().unwrap_or_default();
+                    let ok = cover::save(name, v["data"].as_str().unwrap_or_default());
+                    post(ui, &json!({"type": "cover", "ok": ok.is_some()}));
+                }
+                // A fixed address: the page cannot ask to open anything else.
+                "releases" => {
+                    download::open(RELEASES);
+                }
                 "options" => {
                     let size = options.mini_size.clone();
                     let lang = options.lang.clone();

@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; connect-src 'self' data: https://lrclib.net https://clients5.google.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; connect-src 'self' data: https://lrclib.net https://clients5.google.com https://api.github.com https://i.ytimg.com https://*.googleusercontent.com https://*.ggpht.com">
 <link rel="icon" href="data:,">
 <title>VeaMusic</title>
 <link rel="stylesheet" href="app.css">
@@ -50,7 +50,7 @@
 
 <footer id="dock">
   <div class="track"><img id="d-art" alt=""><div class="names"><div id="d-title">Ничего не играет</div><div id="d-sub"></div></div>
-    <button id="like" class="icon" aria-label="Нравится"></button><button id="addto" class="icon" title="В плейлист" aria-label="В плейлист" disabled></button><button id="share" class="icon" title="Скопировать m!play для Discord" aria-label="Скопировать m!play для Discord" disabled></button><button id="download" class="icon" title="Скачать" aria-label="Скачать" disabled></button></div>
+    <button id="like" class="icon" aria-label="Нравится"></button><button id="addto" class="icon" title="В плейлист" aria-label="В плейлист" disabled></button><button id="share" class="icon" title="Скопировать ссылку" aria-label="Скопировать ссылку" disabled></button><button id="download" class="icon" title="Скачать" aria-label="Скачать" disabled></button><button id="cover-save" class="icon" title="Скачать обложку" aria-label="Скачать обложку" disabled></button></div>
   <div class="center">
     <div class="buttons">
       <button id="shuffle" class="icon" aria-label="Перемешать"></button>
@@ -64,9 +64,11 @@
   <div class="right"><button id="expand" class="icon" title="На всё окно (F11)" aria-label="На всё окно"></button><span id="vol-ico"></span><input id="vol" type="range" min="0" max="100" value="100" aria-label="Громкость"></div>
 </footer>
 
+<canvas id="snow" aria-hidden="true" hidden></canvas>
 <div id="toast" role="status"></div>
 <div id="edges"></div>
 <script src="i18n.js"></script>
+<script src="extras.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

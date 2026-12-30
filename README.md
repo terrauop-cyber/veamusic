@@ -1,33 +1,105 @@
+**English** · [Русский](README.ru.md)
+
+<p align="center"><img src="docs/social.png" alt="VeaMusic: a YouTube Music client for Windows" width="100%"></p>
+
 # VeaMusic
 
-Клиент YouTube Music для Windows: свой интерфейс, темы берутся из Vealo и Wallpaper Engine.
+A light YouTube Music client for Windows with its own interface, synced lyrics, an 18-band
+equalizer, karaoke and themes that follow your desktop. Made by **69studios**.
 
-Автор: 69studios.
+**[Download the latest version](https://github.com/terrauop-cyber/veamusic/releases/latest)**:
+one file, `veamusic.exe`. Put it anywhere and open it.
 
-- **Запуск:** скачай `veamusic.exe` отсюда и открой. Это один файл, его можно положить куда угодно.
-- **Возможности:** эквалайзер на 18 полос с эффектами, тексты с построчной синхронизацией, караоке с микрофоном и оценкой нот, мини-плеер, трей, глобальные клавиши.
-- **Сборка:** `.\build.ps1` (нужен только Rust).
-- **Все версии:** в разделе Releases. Новую версию выпускает `.\release.ps1 -NotesFile <файл с описанием>`.
-- **Вход:** кнопка «Войти» открывает официальную страницу Google. Сессия хранится в `%LOCALAPPDATA%\VeaMusic`.
+![Search and synced lyrics](docs/screenshots/main.png)
 
-## Как устроено
+## What it does
 
-| Файл | Что делает |
+| | |
 | --- | --- |
-| `src/main.rs` | Окно, два WebView2 (интерфейс и скрытый YT Music), обмен сообщениями |
-| `src/vealo.rs` | Следит за `%APPDATA%\Vealo\config.json`, только чтение |
-| `src/engine.rs` | Текущие обои Wallpaper Engine: превью и цвет, только чтение |
-| `src/hotkeys.rs` | Глобальные горячие клавиши и буфер обмена |
-| `src/instance.rs` | Не даёт открыть второй клиент, а показывает уже запущенный |
-| `ui/mini.*` | Плавающий мини-плеер |
-| `build.rs`, `tools/make_icon.py` | Иконка: рисование и вставка в `.exe` |
-| `ui/i18n.js` | Языки интерфейса: словарь и выбор по стране Windows (`src/locale.rs`) |
-| `src/download.rs` | Кнопка «Скачать»: открывает ytgogo.com со ссылкой на трек в браузере |
-| `src/mixer.rs` | Имя и иконка VeaMusic в микшере громкости |
-| `src/loader.rs` | Встроенный `WebView2Loader.dll` (Microsoft), чтобы хватало одного `.exe` |
-| `ui/bridge.js` | Работает внутри страницы YT Music: данные и управление плеером |
-| `ui/app.js`, `ui/app.css` | Интерфейс и темы |
-| `tools/dlltool` | Замена `dlltool`, чтобы собирать без MinGW |
+| **Lyrics** | Line-by-line sync, translation, remixes, sped up and slowed versions, songs inside long mixes |
+| **Sound** | 18-band equalizer, presets, bass, stereo width, reverb, speed, volume levelling |
+| **Karaoke** | Voice removal, microphone with echo, scoring of notes and lines |
+| **Window** | Mini player, tray, global shortcuts, full-window "now playing" |
+| **Looks** | Own palettes, cover colour, Vealo and Wallpaper Engine themes, New Year snow |
+| **Sharing** | Copy a link for a Discord bot, YouTube Music, YouTube, youtu.be or with the title; save the cover |
+| **Languages** | English, Українська, Русский, Español, Português, Deutsch, Français, 中文, 日本語 |
 
-`ui/bridge.js` опирается на внутреннее устройство сайта YT Music. Если после обновления сайта
-что-то перестало работать, чинить нужно там; официальная страница доступна из меню клиента.
+| Lyrics on the whole window | Equalizer |
+| --- | --- |
+| ![Lyrics](docs/screenshots/lyrics.png) | ![Equalizer](docs/screenshots/eq.png) |
+
+| Settings | Themes |
+| --- | --- |
+| ![Settings](docs/screenshots/settings.png) | ![Themes](docs/screenshots/themes.png) |
+
+| Shortcuts | Version and updates |
+| --- | --- |
+| ![Shortcuts](docs/screenshots/shortcuts.png) | ![Version](docs/screenshots/settings-version.png) |
+
+## Requirements
+
+- Windows 10 or 11 with the Microsoft Edge WebView2 Runtime (part of Windows 11).
+- A Google account for your playlists, likes and history. Search and playback work without it.
+
+The program is not code-signed, so Windows SmartScreen may warn about an unknown publisher.
+
+## Rules of use
+
+1. VeaMusic is an unofficial client. It is **not affiliated with, endorsed by or sponsored by
+   Google or YouTube**. "YouTube" and "YouTube Music" are trademarks of Google LLC.
+2. Follow the [YouTube Terms of Service](https://www.youtube.com/t/terms). Using an
+   unofficial client is at your own risk.
+3. Music, covers and lyrics belong to their authors and rights holders. Download or share only
+   what you have the right to. The "Download" button opens a third-party website, ytgogo.com,
+   which VeaMusic does not control.
+4. Do not sell the program or present it as your own. Credit **69studios**.
+5. The program comes as is, without warranty.
+
+No open-source licence has been granted: all rights stay with the authors. Ask them before you
+reuse code.
+
+## Privacy
+
+VeaMusic has no server of its own and collects no statistics.
+
+| Where | What is sent | When |
+| --- | --- | --- |
+| Google / YouTube | Everything the YouTube Music site itself sends; the video id of a long mix to read its description (without your cookies) | While you use it |
+| [LRCLIB](https://lrclib.net) | Title, artist and length of a track | Lyrics search; can be turned off |
+| Google Translate | Lines of the lyrics | Only while translation is on |
+| GitHub | A request for the latest version number | Only when you press the version in Settings |
+| Image hosts of YouTube | A request for the cover | Showing or saving a cover |
+
+Sign-in happens on Google's own page. The session is kept in `%LOCALAPPDATA%\VeaMusic`.
+
+## Reporting a problem
+
+Open an issue with your Windows version, the VeaMusic version (bottom of Settings) and what you
+did. For sign-in trouble attach the report from **Settings → Sign-in report**; it holds no email
+or password. Never post passwords, cookies or the contents of the data folder.
+
+## Building
+
+Only Rust (`x86_64-pc-windows-gnu`) is needed:
+
+```powershell
+.\build.ps1                          # dist\VeaMusic\veamusic.exe
+.\release.ps1 -NotesFile notes.md    # publish the version from Cargo.toml
+```
+
+## How it is put together
+
+| File | What it does |
+| --- | --- |
+| `src/main.rs` | Window, two WebView2 views (interface and hidden YT Music), messages between them |
+| `src/vealo.rs`, `src/engine.rs` | Vealo theme and Wallpaper Engine wallpaper, read only |
+| `src/hotkeys.rs` | Global shortcuts and clipboard |
+| `src/cover.rs`, `src/download.rs` | Saving a cover; the "Download" button |
+| `src/instance.rs`, `src/mixer.rs`, `src/locale.rs`, `src/loader.rs` | One copy at a time, volume mixer name, Windows country, built-in WebView2 loader |
+| `ui/app.js`, `ui/app.css` | Interface, lyrics, themes |
+| `ui/extras.js` | Link types, cover, version check, snow, tracklists |
+| `ui/bridge.js` | Runs inside the YT Music page: data and player control |
+| `ui/i18n.js`, `ui/mini.*` | Languages; the mini player |
+
+`ui/bridge.js` relies on the internals of the YouTube Music site. If something stops working
+after the site changes, fix it there; the official page stays available from the menu.
