@@ -10,6 +10,7 @@ mod hotkeys;
 mod instance;
 mod loader;
 mod mixer;
+mod osu;
 mod vealo;
 
 use serde_json::{json, Value};
@@ -61,6 +62,8 @@ fn browser_args() -> &'static str {
         format!("{BROWSER_ARGS}{gpu}")
     })
 }
+/// What runs inside the YouTube Music page. Wrapped, so that nothing of it becomes global there.
+const BRIDGE: &str = concat!("(()=>{", include_str!("../ui/sound.js"), include_str!("../ui/bridge.js"), "})()");
 const PLAYER_HOST: &str = "music.youtube.com";
 /// Where new versions are published.
 const RELEASES: &str = "https://github.com/terrauop-cyber/veamusic/releases/latest";
@@ -74,6 +77,8 @@ enum Msg {
     Engine(Option<engine::Wallpaper>),
     Hotkey(usize),
     Mini(Value),
+    /// Songs of osu! and the folder the user chose; None when a search begins.
+    Osu(Option<(Vec<osu::Song>, String)>),
     /// A tray menu item, or "show" for a click and for a second start.
     Tray(String),
 }
@@ -127,11 +132,13 @@ fn post(view: &WebView, msg: &Value) {
     let _ = view.evaluate_script(&format!("window.__vea&&window.__vea({msg})"));
 }
 
-/// Pictures the UI may load: the desktop wallpaper and Wallpaper Engine's preview.
+/// Files the UI may load: the desktop wallpaper, Wallpaper Engine's preview, osu!'s songs.
 #[derive(Default)]
 struct Pictures {
     wall: Option<PathBuf>,
     engine: Option<PathBuf>,
+    /// By id: the song and its picture.
+    osu: std::collections::HashMap<String, (PathBuf, Option<PathBuf>)>,
 }
 
 fn asset(path: &str, pictures: &Mutex<Pictures>) -> Response<Cow<'static, [u8]>> {
@@ -140,6 +147,8 @@ fn asset(path: &str, pictures: &Mutex<Pictures>) -> Response<Cow<'static, [u8]>>
         "/app.css" => ("text/css; charset=utf-8", include_bytes!("../ui/app.css").into()),
         "/i18n.js" => ("text/javascript; charset=utf-8", include_bytes!("../ui/i18n.js").into()),
         "/extras.js" => ("text/javascript; charset=utf-8", include_bytes!("../ui/extras.js").into()),
+        "/sound.js" => ("text/javascript; charset=utf-8", include_bytes!("../ui/sound.js").into()),
+        "/osu.js" => ("text/javascript; charset=utf-8", include_bytes!("../ui/osu.js").into()),
         "/app.js" => ("text/javascript; charset=utf-8", include_bytes!("../ui/app.js").into()),
         "/mini" => ("text/html; charset=utf-8", include_bytes!("../ui/mini.html").into()),
         "/mini.css" => ("text/css; charset=utf-8", include_bytes!("../ui/mini.css").into()),
@@ -155,7 +164,19 @@ fn asset(path: &str, pictures: &Mutex<Pictures>) -> Response<Cow<'static, [u8]>>
                 None => return not_found(),
             }
         }
-        _ => return not_found(),
+        _ => {
+            let Some((what, id)) = path.strip_prefix("/osu/").and_then(|p| p.split_once('/')) else { return not_found() };
+            let found = pictures.lock().unwrap().osu.get(id).cloned();
+            let file = found.and_then(|(audio, art)| if what == "audio" { Some(audio) } else { art });
+            let Some(bytes) = file.and_then(|f| std::fs::read(f).ok()) else { return not_found() };
+            match (what, osu::kind(&bytes)) {
+                ("audio", Some(k)) if k.starts_with("audio") => (k, bytes.into()),
+                // Some old mp3 files begin with rubbish; the player finds the sound anyway.
+                ("audio", None) => ("audio/mpeg", bytes.into()),
+                ("art", Some(k)) if k.starts_with("image") => (k, bytes.into()),
+                _ => return not_found(),
+            }
+        }
     };
     Response::builder().header("Content-Type", kind).body(body).unwrap()
 }
@@ -418,6 +439,24 @@ fn tray(proxy: EventLoopProxy<Msg>, scale: f64) -> Option<(TrayIcon, Vec<(&'stat
     Some((icon, items))
 }
 
+/// What plays now, from whichever player it is: remembered, and shown in the mini player.
+fn follow(v: Value, mini: &Option<Mini>, mixer: &std::sync::mpsc::Sender<()>, state: &mut Value, queue: &mut Value) {
+    let known = match v["type"].as_str() {
+        Some("state") => {
+            if v["playing"] == true && (state["playing"] != true || state["id"] != v["id"]) {
+                let _ = mixer.send(());
+            }
+            state
+        }
+        Some("queue") => queue,
+        _ => return,
+    };
+    if let Some(m) = mini {
+        post(&m.view, &v);
+    }
+    *known = v;
+}
+
 /// Keeps the reasons YouTube gave for refusing something, for finding bugs later.
 fn log(text: &str) {
     use std::io::Write;
@@ -527,7 +566,7 @@ fn run() -> wry::Result<()> {
         })
         .with_focused(false)
         .with_additional_browser_args(browser_args())
-        .with_initialization_script_for_main_only(include_str!("../ui/bridge.js"), true)
+        .with_initialization_script_for_main_only(BRIDGE, true)
         .with_navigation_handler(|url| url.starts_with("https://") || url == "about:blank")
         .with_on_page_load_handler(move |event, url| {
             // Host and path only: the query of a sign-in page can hold the address.
@@ -572,6 +611,9 @@ fn run() -> wry::Result<()> {
     let mut state = Value::Null;
     let mut queue = Value::Null;
     let mut look = Value::Null;
+    let mut local = false; // the UI itself plays a song of osu!, YouTube Music is paused
+    let osu_proxy = events.create_proxy();
+    let choosing = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let mixer = mixer::start();
 
     enum Act {
@@ -659,6 +701,9 @@ fn run() -> wry::Result<()> {
                         post(&m.view, &look);
                         post(&m.view, &state);
                         post(&m.view, &queue);
+                        if local {
+                            post(ui, &json!({"type": "position"}));
+                        }
                     }
                 }
                 "do" => post(ui, &json!({"type": "hotkey", "action": v["action"]})),
@@ -679,7 +724,7 @@ fn run() -> wry::Result<()> {
                     }
                 }
                 "volume" => post(ui, &json!({"type": "volume", "to": v["to"]})),
-                "jump" => post(player, &json!({"cmd": "jump", "index": v["index"]})),
+                "jump" => post(ui, &json!({"type": "jump", "index": v["index"]})),
                 "download" => download_current(&state, ui),
                 "menu" => {
                     if let Some(m) = &mini {
@@ -714,21 +759,17 @@ fn run() -> wry::Result<()> {
                     _ => {}
                 }
                 post(ui, &v);
-                if v["type"] == "state" {
-                    let started = v["playing"] == true && (state["playing"] != true || state["id"] != v["id"]);
-                    if started {
-                        let _ = mixer.send(());
-                    }
-                    if let Some(m) = &mini {
-                        post(&m.view, &v);
-                    }
-                    state = v;
-                } else if v["type"] == "queue" {
-                    if let Some(m) = &mini {
-                        post(&m.view, &v);
-                    }
-                    queue = v;
+                if !local {
+                    follow(v, &mini, &mixer, &mut state, &mut queue);
                 }
+            }
+            Event::UserEvent(Msg::Osu(found)) => {
+                let Some((songs, folder)) = found else {
+                    post(ui, &json!({"type": "osu", "busy": true}));
+                    return;
+                };
+                post(ui, &json!({"type": "osu", "songs": songs, "folder": folder}));
+                pictures.lock().unwrap().osu = songs.into_iter().map(|s| (s.id, (s.audio, s.art))).collect();
             }
             Event::UserEvent(Msg::Ui(v)) => match v["op"].as_str().unwrap_or_default() {
                 "ready" => {
@@ -742,6 +783,39 @@ fn run() -> wry::Result<()> {
                     post(ui, &json!({"type": "mini", "open": mini.is_some()}));
                 }
                 "player" => post(player, &v["msg"]),
+                "local" => {
+                    let what = [&v["state"], &v["queue"]].into_iter().find(|w| w.is_object());
+                    local = what.is_some();
+                    if let Some(what) = what {
+                        follow(what.clone(), &mini, &mixer, &mut state, &mut queue);
+                    }
+                }
+                "osu" => {
+                    let how = v["do"].as_str().unwrap_or_default().to_string();
+                    if how == "off" {
+                        pictures.lock().unwrap().osu.clear();
+                        return;
+                    }
+                    let (proxy, choosing, owner) = (osu_proxy.clone(), choosing.clone(), window.hwnd());
+                    std::thread::spawn(move || {
+                        use std::sync::atomic::Ordering::SeqCst;
+                        if how == "choose" {
+                            if choosing.swap(true, SeqCst) {
+                                return;
+                            }
+                            let folder = osu::choose(owner);
+                            choosing.store(false, SeqCst);
+                            let Some(folder) = folder else { return };
+                            osu::set_chosen(Some(&folder));
+                        } else if how == "reset" {
+                            osu::set_chosen(None);
+                        }
+                        let _ = proxy.send_event(Msg::Osu(None));
+                        let folder = osu::chosen();
+                        let songs = osu::songs(folder.as_deref());
+                        let _ = proxy.send_event(Msg::Osu(Some((songs, folder.map_or(String::new(), |f| f.display().to_string())))));
+                    });
+                }
                 "site" => {
                     let show = v["show"].as_bool().unwrap_or(false);
                     page = match (show, played) {

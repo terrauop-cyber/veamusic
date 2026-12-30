@@ -45,6 +45,7 @@ const ICONS = {
   keys: '<rect x="3.500" y="6.500" width="17" height="11" rx="2.500"/><path d="M7 10h.01M10.300 10h.01M13.700 10h.01M17 10h.01M8.500 14h7"/>',
   sliders: '<path d="M6 4v7M6 15v5M12 4v3M12 11v9M18 4v9M18 17v3M4 13h4M10 9h4M16 15h4"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3.500v2.700M12 17.800v2.700M3.500 12h2.700M17.800 12h2.700M6 6l1.900 1.900M16.100 16.100L18 18M18 6l-1.900 1.900M7.900 16.100L6 18"/>',
+  osu: '<circle cx="12" cy="12" r="8.500"/><circle class="f" cx="12" cy="12" r="3.500"/>',
   download: '<path d="M12 4v11M7 10.500l5 5 5-5M5 20h14"/>',
   picture: '<rect x="3.500" y="5" width="17" height="14" rx="2.500"/><circle cx="9" cy="10" r="1.600"/><path d="M5 17l5-4.500 3.500 3 3-2.500 3.500 3"/>',
   mini: '<rect x="3.500" y="5" width="17" height="14" rx="2.500"/><rect class="f" x="11.500" y="12" width="6.500" height="4.500" rx="1"/>',
@@ -57,7 +58,7 @@ const icon = (n) => {
 };
 const setIcon = (el, n) => { if (el.dataset.i !== n) { el.dataset.i = n; el.replaceChildren(icon(n)); } };
 const sized = (url, n) => (url || '').replace(/=w\d+-h\d+/, `=w${n}-h${n}`);
-const img = (url, n) => (url ? h('img', { src: sized(url, n), alt: '', loading: 'lazy', draggable: 'false' }) : null);
+const img = (url, n) => (url?.startsWith('osu:') ? osuThumb(url.slice(4)) : url ? h('img', { src: sized(url, n), alt: '', loading: 'lazy', draggable: 'false' }) : null);
 const time = (s) => { s = Math.max(0, Math.floor(s || 0)); const m = Math.floor(s / 60); return `${m}:${String(s % 60).padStart(2, '0')}`; };
 let toastTimer;
 function toast(t) { const e = $('#toast'); e.textContent = tx(t); e.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => e.classList.remove('on'), 2400); }
@@ -66,7 +67,9 @@ function toast(t) { const e = $('#toast'); e.textContent = tx(t); e.classList.ad
 let ready = false, logged = false, seq = 0;
 const waiting = new Map(), backlog = [];
 const forward = (msg) => post({ op: 'player', msg });
-function send(cmd, args = {}) { ready ? forward({ cmd, ...args }) : toast(tx('YouTube Music ещё загружается')); }
+// While a song of osu! plays, the same buttons drive our own player.
+const forPlayer = (msg) => { if (local.takes(msg.cmd)) { local.run(msg.cmd, msg); if (msg.cmd !== 'volume' || !ready) return; } forward(msg); };
+function send(cmd, args = {}) { ready || local.takes(cmd) ? forPlayer({ cmd, ...args }) : toast(tx('YouTube Music ещё загружается')); }
 // Requests that only read may be sent again; repeating a write could add a track twice.
 const READS = ['browse', 'more', 'search', 'videos', 'suggest', 'lyrics', 'playlists', 'description'];
 function ask(cmd, args = {}) {
@@ -226,7 +229,7 @@ const effects = (() => {
 const NAV = [
   ['home', tx('Главная'), { home: true }],
   ['library', tx('Плейлисты'), { browse: 'FEmusic_liked_playlists', auth: true }], ['heart', tx('Понравилось'), { browse: 'VLLM', auth: true }],
-  ['clock', tx('История'), { browse: 'FEmusic_history', auth: true }], null, ['sliders', tx('Эквалайзер'), { eq: true }], ['keys', tx('Клавиши'), { keys: true }], ['palette', tx('Темы'), { themes: true }], ['gear', tx('Настройки'), { settings: true }],
+  ['clock', tx('История'), { browse: 'FEmusic_history', auth: true }], ['osu', 'osu!', { osu: true }], null, ['sliders', tx('Эквалайзер'), { eq: true }], ['keys', tx('Клавиши'), { keys: true }], ['palette', tx('Темы'), { themes: true }], ['gear', tx('Настройки'), { settings: true }],
 ];
 const FILTERS = [[tx('Всё'), ''], [tx('Треки'), 'EgWKAQIIAWoSEAUQCRAKEAMQBBAOEBUQEBAR'], [tx('Альбомы'), 'EgWKAQIYAWoSEAUQCRAKEAMQBBAOEBUQEBAR'], [tx('Исполнители'), 'EgWKAQIgAWoSEAUQCRAKEAMQBBAOEBUQEBAR'], [tx('Видео'), 'EgWKAQIQAWoSEAUQCRAKEAMQBBAOEBUQEBAR']];
 const trail = [];
@@ -240,7 +243,7 @@ function go(r, back) {
 }
 function drawRail() {
   $('#rail').replaceChildren(
-    ...NAV.flatMap((n) => n ? h('button', { class: JSON.stringify(route) !== '' && ((n[2].browse && n[2].browse === route?.browse) || (n[2].themes && route?.themes) || (n[2].home && route?.home) || (n[2].keys && route?.keys) || (n[2].settings && route?.settings) || (n[2].eq && route?.eq)) ? 'on' : '', title: n[1], onclick: () => go({ ...n[2] }) }, icon(n[0]), h('span', {}, n[1])) : [h('button', { title: tx('Новый плейлист'), onclick: (e) => openPicker(e.currentTarget, null) }, icon('plus'), h('span', {}, tx('Новый плейлист'))), h('div', { class: 'grow' })]),
+    ...NAV.filter((n) => !n?.[2].osu || prefs.osu).flatMap((n) => n ? h('button', { class: JSON.stringify(route) !== '' && ((n[2].browse && n[2].browse === route?.browse) || (n[2].themes && route?.themes) || (n[2].home && route?.home) || (n[2].keys && route?.keys) || (n[2].settings && route?.settings) || (n[2].eq && route?.eq) || (n[2].osu && route?.osu)) ? 'on' : '', title: n[1], onclick: () => go({ ...n[2] }) }, icon(n[0]), h('span', {}, n[1])) : [h('button', { title: tx('Новый плейлист'), onclick: (e) => openPicker(e.currentTarget, null) }, icon('plus'), h('span', {}, tx('Новый плейлист'))), h('div', { class: 'grow' })]),
     h('button', { title: logged ? tx('Сайт YT Music') : tx('Войти'), onclick: () => (logged ? site(true) : login()) }, icon(logged ? 'globe' : 'user'), h('span', {}, logged ? tx('Сайт YT Music') : tx('Войти'))),
   );
 }
@@ -249,6 +252,7 @@ const empty = (title, body, label, act) => h('div', { class: 'empty' }, h('b', {
 async function show() {
   const view = $('#view'), me = ++visit, r = route;
   view.scrollTop = 0;
+  if (r.osu) return view.replaceChildren(...osuPage(r));
   if (r.eq) return view.replaceChildren(...eqPage());
   if (r.settings) return view.replaceChildren(...settingsPage());
   if (r.keys) return view.replaceChildren(...keysPage());
@@ -271,7 +275,7 @@ async function show() {
     if (!data.sections.length && r.made) list.append(empty(tx('Плейлист пока пустой'), tx('Найди трек и нажми плюс в его строке, чтобы добавить сюда.')));
     else if (!data.sections.length) list.append(empty(tx('Пусто'), data.message || tx('YouTube Music ничего не вернул для этой страницы.'), !logged && data.message ? tx('Войти') : null, login));
     if (data.more) pager(view, list, data, r);
-    if (r.search != null && !r.params) addMixes(me, r, list);
+    if (r.search != null && !r.params) { osuMatches(r, list); addMixes(me, r, list); }
     if (r.y) view.scrollTop = r.y;
   } catch (e) {
     if (me === visit) view.replaceChildren(empty(tx('Не получилось загрузить'), e.message, tx('Повторить'), show));
@@ -433,8 +437,9 @@ function section(s, d) {
   }
   return box;
 }
-function play(p) { send('play', p); }
+function play(p) { if (ready) local.stop(); send('play', p); }
 function open(i) {
+  if (i.run) return i.run();
   if (i.page && !(i.play?.videoId && i.row)) go({ browse: i.page.id, params: i.page.params });
   else if (i.play) play(i.play);
 }
@@ -449,11 +454,11 @@ const linked = (i) => i.links?.some((l) => l.page)
   ? i.links.map((l) => l.page ? h('button', { class: 'link', onclick: (e) => { e.stopPropagation(); go({ browse: l.page.id, params: l.page.params }); } }, l.text) : l.text) : [i.sub];
 function row(i, { ctx, n } = {}) {
   const act = () => open(i), id = i.play?.videoId;
-  const add = (next) => async (e) => { e.stopPropagation(); try { await ask('enqueue', { videoId: id, next }); toast(next ? tx('Сыграет следующим') : tx('Добавлено в очередь')); } catch (x) { toast(x.message); } };
+  const add = (next) => async (e) => { e.stopPropagation(); if (local.on) return toast(tx('Сейчас играет osu!, у неё своя очередь')); try { await ask('enqueue', { videoId: id, next }); toast(next ? tx('Сыграет следующим') : tx('Добавлено в очередь')); } catch (x) { toast(x.message); } };
   return h('div', { class: `row${i.top ? ' top' : ''}${id && id === state.id ? ' cur' : ''}`, 'data-v': id, tabindex: 0, role: 'button', 'aria-label': i.title, onclick: act, onkeydown: press(act) },
     h('div', { class: 'art' }, n ? String(n) : img(i.art || ctx?.art, i.top ? 200 : 96)),
     h('div', { style: 'min-width:0' }, h('div', { class: 't', title: i.title }, i.title), h('div', { class: 's' }, linked(i))),
-    h('div', { class: 'acts' }, id && [h('button', { class: 'icon', title: tx('В плейлист'), 'aria-label': tx('В плейлист'), onclick: (e) => { e.stopPropagation(); openPicker(e.currentTarget, { id, title: i.title }); } }, icon('plus')), h('button', { class: 'icon', title: tx('Сыграть следующим'), 'aria-label': tx('Сыграть следующим'), onclick: add(true) }, icon('after')), h('button', { class: 'icon', title: tx('В очередь'), 'aria-label': tx('В очередь'), onclick: add(false) }, icon('add'))]),
+    h('div', { class: 'acts' }, i.run ? osuActs(i) : id && [h('button', { class: 'icon', title: tx('В плейлист'), 'aria-label': tx('В плейлист'), onclick: (e) => { e.stopPropagation(); openPicker(e.currentTarget, { id, title: i.title }); } }, icon('plus')), h('button', { class: 'icon', title: tx('Сыграть следующим'), 'aria-label': tx('Сыграть следующим'), onclick: add(true) }, icon('after')), h('button', { class: 'icon', title: tx('В очередь'), 'aria-label': tx('В очередь'), onclick: add(false) }, icon('add'))]),
     h('div', { class: 'd' }, i.dur || ''));
 }
 
@@ -557,12 +562,12 @@ function response(s) {
 }
 let soundSave;
 function sendSound() {
-  if (!ready) return;
+  if (!ready && !local.on) return;
   // While singing the original voice goes, whatever the equalizer is set to.
   const now = soundNow(), sing = singing && prefs.voice.mute;
   const s = sing ? { ...(now.on ? now : { ...SOUND, speed: now.speed, pitch: now.pitch }), on: true, karaoke: true } : now, at = response(s);
   const top = Math.max(0, ...Array.from({ length: 60 }, (_, i) => at(25 * 720 ** (i / 59))));
-  forward({ cmd: 'sound', listen: !!singing, ...s, gains: filtersFor(s.gains), pre: s.pre - (s.auto ? top / 2 : 0) });
+  forPlayer({ cmd: 'sound', listen: !!singing, ...s, gains: filtersFor(s.gains), pre: s.pre - (s.auto ? top / 2 : 0) });
 }
 function setSound(change, keepName) {
   const next = { ...soundNow(), ...change };
@@ -643,7 +648,7 @@ function eqPage() {
   clearInterval(scopeTimer);
   scopeTimer = setInterval(() => {
     if (!canvas.isConnected) { clearInterval(scopeTimer); drawEq = null; bars = []; return; }
-    if (state.playing && focused && soundNow().on) forward({ cmd: 'spectrum' });
+    if (state.playing && focused && soundNow().on) forPlayer({ cmd: 'spectrum' });
     else if (bars.length) { bars = bars.map((b) => b - 5).filter((b) => b > -95); if (bars.length < 72) bars = []; drawEq(); }
   }, 66);
   return [h('div', { class: 'sound' }, h('h1', {}, tx('Эквалайзер')),
@@ -683,6 +688,7 @@ function settingsPage() {
     h('label', { class: 'opt' }, h('span', {}, tx('Язык'), h('small', {}, tx('Определяется по стране и языкам Windows'))), language),
     h('label', { class: 'opt' }, h('span', {}, tx('Какую ссылку копировать'), h('small', {}, tx('Кнопка под обложкой и горячая клавиша'))), h('select', { class: 'pick', 'aria-label': tx('Какую ссылку копировать'), onchange: (e) => { prefs.linkType = e.target.value; save(); } }, Object.entries(LINKS).map(([k, [name]]) => h('option', { value: k, selected: (prefs.linkType || 'discord') === k }, name)))),
     snowOption(),
+    ...osuSettings(),
     h('h2', {}, tx('Трей')),
     opt('closeToTray', tx('Крестик прячет в трей'), tx('Музыка играет дальше. Выйти совсем: правый клик по значку в трее, «Выйти»')),
     opt('minToTray', tx('Сворачивать тоже в трей'), tx('Кнопка «Свернуть» убирает окно с панели задач')),
@@ -962,7 +968,7 @@ function onState(s) {
   $('#d-title').textContent = s.ad ? tx('Реклама') : s.title || tx('Ничего не играет');
   if (changed) $('#d-sub').replaceChildren(...(s.links?.length ? linked({ links: s.links, sub: s.sub }) : [s.sub]));
   setIcon($('#play'), s.playing ? 'pause' : 'play'); $('#play').classList.toggle('wait', s.buffering);
-  $('#like').classList.toggle('on', s.liked); $('#like').disabled = !logged || !s.id; $('#share').disabled = $('#addto').disabled = !s.id; $('#download').disabled = !s.id || !!s.ad; $('#cover-save').disabled = !s.art || !!s.ad;
+  $('#like').classList.toggle('on', s.liked); $('#like').disabled = !logged || !s.id || !!s.local; $('#share').disabled = $('#addto').disabled = !s.id || !!s.local; $('#download').disabled = !s.id || !!s.ad || !!s.local; $('#cover-save').disabled = !s.art || !!s.ad;
   $('#shuffle').classList.toggle('on', s.shuffle);
   $('#repeat').classList.toggle('on', s.repeat !== 'NONE'); setIcon($('#repeat'), s.repeat === 'ONE' ? 'repeat1' : 'repeat');
   $('#seek').disabled = s.ad;
@@ -1161,7 +1167,7 @@ async function findLyrics(track) {
   const quiet = (job) => job.catch(() => { failed = true; return null; });
   const open = prefs.openLyrics ? await quiet(openLyrics(track)) : null;
   if (open?.lines || track.pick && open) return { found: open };
-  const own = track.part ? null : await quiet(ask('lyrics', { videoId: track.videoId }));
+  const own = track.part || track.local ? null : await quiet(ask('lyrics', { videoId: track.videoId }));
   let found = own || open || await quiet(originalLyrics(track));
   // Last, the same title under any artist, marked as a guess.
   // Not for a song of a mix that names its artist: another artist's words would mislead.
@@ -1173,7 +1179,7 @@ function getLyrics(part) {
   if (!lyricCache.has(id)) {
     const artist = state.links?.find((l) => l.page)?.text || (state.sub || '').split(/,| & | • /)[0];
     const track = part.entry ? { title: part.entry.name, artist: '', dur: part.entry.dur, part: true, pick: prefs.lyricPick?.[id] }
-      : { videoId: state.id, title: state.title, artist, dur: state.dur, pick: prefs.lyricPick?.[id] };
+      : { videoId: state.id, local: state.local, title: state.local ? state.title.replace(/\s*[([](?:tv|cut|short|full|game|movie)\s?(?:size|ver|edit|version)[^)\]]*[)\]]/gi, '') : state.title, artist, dur: state.dur, pick: prefs.lyricPick?.[id] };
     const job = findLyrics(track).then(({ found, failed }) => {
       if (failed && !found) lyricCache.delete(id); // busy or offline: ask again next time
       return found;
@@ -1189,7 +1195,7 @@ const lists = new Map();
 let chosen = {}; // picked by hand in a list without times
 const LONG = 8 * 60;
 async function listFor(id, length) {
-  if (length < LONG) return [];
+  if (length < LONG || id.startsWith('osu:')) return [];
   if (!lists.has(id)) {
     const about = await ask('description', { videoId: id }).catch(() => null);
     if (about == null) return [];
@@ -1538,7 +1544,7 @@ function listen() {
     me.hint.replaceChildren(top ? tx('Микрофон почти не слышно.') : tx('Микрофон отдаёт полную тишину. Проверь кнопку отключения на гарнитуре.'), h('button', { class: 'pill', onclick: findMic }, tx('Найти мой микрофон')));
   }
 
-  if (state.playing && !state.ad) forward({ cmd: 'melody' });
+  if (state.playing && !state.ad) forPlayer({ cmd: 'melody' });
   tune = tune.filter((g) => clock - g.at < 480);
   const mine = loud ? notePitch(data.subarray(data.length - 2048), me.ctx.sampleRate) : null;
   const song = tune.at(-1), t = now(), line = activeLine(t), inLine = !line || line.at >= 0;
@@ -1683,8 +1689,8 @@ setTimeout(() => {
 }, 25000);
 window.__vea = (m) => {
   if (m.type === 'reply') { const w = waiting.get(m.req); waiting.delete(m.req); if (w) m.error ? w.fail(new Error(m.error)) : w.ok(m.data); }
-  else if (m.type === 'state') onState(m);
-  else if (m.type === 'queue') { queue = m; if (tab === 'queue') side(); }
+  else if (m.type === 'state') local.on ? local.other(m) : onState(m);
+  else if (m.type === 'queue') { if (local.on) return; queue = m; if (tab === 'queue') side(); }
   else if (m.type === 'vealo') { vealo = m.theme; applyTheme(); if (route?.themes) show(); }
   else if (m.type === 'engine') readEngine(m.wallpaper);
   else if (m.type === 'hotkey') DO[m.action]?.();
@@ -1697,6 +1703,9 @@ window.__vea = (m) => {
   else if (m.type === 'minipos') { prefs.miniX = m.x; prefs.miniY = m.y; clearTimeout(miniSave); miniSave = setTimeout(save, 400); }
   else if (m.type === 'minisize') { prefs.miniSize = m.size; save(); if (route?.settings) show(); }
   else if (m.type === 'miniontop') { prefs.miniOnTop = m.on; save(); if (route?.settings) show(); }
+  else if (m.type === 'jump') send('jump', { index: m.index });
+  else if (m.type === 'position') local.tell();
+  else if (m.type === 'osu') onOsu(m);
   else if (m.type === 'volume') setVolume(+m.to || 0);
   else if (m.type === 'nodownload') toast(tx('Сейчас нечего скачивать'));
   else if (m.type === 'copied') toast(m.ok ? copiedText : tx('Не удалось скопировать'));
@@ -1723,10 +1732,10 @@ $('#searchbox span').append(icon('search'));
 for (const id of ['shuffle', 'prev', 'next', 'repeat', 'like']) $('#' + id).onclick = () => send(id);
 $('#play').onclick = () => (state.id ? send('toggle') : toast(tx('Сначала выбери трек')));
 $('#expand').onclick = () => stage(!staged);
-$('#addto').onclick = (e) => state.id && openPicker(e.currentTarget, { id: state.id, title: state.title });
+$('#addto').onclick = (e) => state.id && !state.local && openPicker(e.currentTarget, { id: state.id, title: state.title });
 setIcon($('#download'), 'download');
 $('#download').onclick = () => post({ op: 'download' });
-$('#share').onclick = shareLink;
+$('#share').onclick = () => state.local || shareLink();
 setIcon($('#cover-save'), 'picture');
 $('#cover-save').onclick = saveCover;
 $('#back').onclick = () => trail.length && go(trail.pop(), true);
@@ -1767,3 +1776,4 @@ addEventListener('keydown', (e) => {
 
 applyTheme(); side(); go(sessionStorage.settings ? { settings: true } : { home: true }); delete sessionStorage.settings;
 post({ op: 'ready' }); registerKeys(); sendOptions();
+if (prefs.osu) osuScan('scan');

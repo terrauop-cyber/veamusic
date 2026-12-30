@@ -18,6 +18,7 @@ function shareLink() {
 /* ---------- the cover as a picture file ---------- */
 // The largest picture first: not every video has each size.
 function coverUrls(url) {
+  if (state.local) return ['/osu/art/' + state.id.slice(4), url];
   const video = url.match(/i\.ytimg\.com\/vi(?:_webp)?\/([\w-]{11})\//)?.[1];
   if (!video) return [sized(url, 1200), url];
   return [...['maxresdefault', 'sddefault'].map((n) => `https://i.ytimg.com/vi/${video}/${n}.jpg`), url];

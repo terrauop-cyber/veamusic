@@ -64,13 +64,13 @@ window.__vea = (m) => {
   if (m.art !== state.art) paintCover(m.art);
   if (hint && m.volume !== state.volume) $('#sub').textContent = tx('Громкость {0}%', Math.round(m.volume));
   state = m; stamp = performance.now();
-  $('#download').disabled = m.ad || !m.id;
+  $('#download').disabled = m.ad || !m.id || !!m.local;
   if (document.activeElement !== $('#vol')) paintVolume(m.volume ?? 100);
   const title = m.ad ? tx('Реклама') : m.title || tx('Ничего не играет');
   if (title !== shownTitle) { shownTitle = title; $('#title span').textContent = title; $('#title').title = title; measure(); }
   subtitle();
   if (performance.now() > guess) face(m.playing);
-  $('#like').classList.toggle('on', m.liked); $('#like').disabled = !m.logged || !m.id;
+  $('#like').classList.toggle('on', m.liked); $('#like').disabled = !m.logged || !m.id || !!m.local;
   $('#seek').disabled = m.ad || !m.dur;
   tick();
 };

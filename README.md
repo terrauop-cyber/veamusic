@@ -16,6 +16,13 @@ one file, `veamusic.exe`. Put it anywhere and open it.
 
 ![Search and synced lyrics](docs/screenshots/main.png)
 
+## New in 0.8
+
+- **Music from osu!.** Settings → osu! → "Songs from osu!". Every song of the installed game gets its
+  own section with covers and search, and also shows up in the main search. Both osu!(lazer) and the
+  older osu! work, the folder is found by itself or chosen by hand. The game's files are only read.
+- Equalizer, lyrics, karaoke, hotkeys, tray and mini player work with these songs too.
+
 ## New in 0.7
 
 - **Latin transcription** of lyrics written in other scripts: Japanese, Korean, Chinese, Greek,
