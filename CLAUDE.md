@@ -108,3 +108,8 @@
 
 Тестовую копию можно запускать рядом с рабочей: задай `VEAMUSIC_DATA` на другую папку, а для
 отладки `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333`.
+
+Позже 30.12: релиз `v0.5.0` опубликован. mercooler666 подтвердил согласие 69studios на раздачу
+через Aptimizer: в `Pixel-Phone-for-DCS` выложен `veamusic-v0.5.0` (не latest), сервер
+`mods-gate` обновлён, уровень VIP. `find()` в Aptimizer не сравнивает версии: уже установленный
+через лаунчер плеер сам не обновится. Осталось: скриншоты с плейлистами и фонком mercooler666.
