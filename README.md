@@ -10,6 +10,10 @@ equalizer, karaoke and themes that follow your desktop. Made by **69studios**.
 **[Download the latest version](https://github.com/terrauop-cyber/veamusic/releases/latest)**:
 one file, `veamusic.exe`. Put it anywhere and open it.
 
+![A phonk playlist with lyrics](docs/screenshots/phonk.png)
+
+![Your playlists](docs/screenshots/playlists.png)
+
 ![Search and synced lyrics](docs/screenshots/main.png)
 
 ## What it does

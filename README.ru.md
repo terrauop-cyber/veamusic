@@ -8,6 +8,10 @@
 **[Скачать последнюю версию](https://github.com/terrauop-cyber/veamusic/releases/latest)**:
 один файл `veamusic.exe`. Положи куда угодно и открой.
 
+![phonk](docs/screenshots/phonk.png)
+
+![playlists](docs/screenshots/playlists.png)
+
 ![Поиск и тексты](docs/screenshots/main.png)
 
 ## Возможности
