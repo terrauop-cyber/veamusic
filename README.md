@@ -16,6 +16,17 @@ one file, `veamusic.exe`. Put it anywhere and open it.
 
 ![Search and synced lyrics](docs/screenshots/main.png)
 
+## New in 0.6
+
+- **Long mixes in search.** The new "Mixes" tab finds hour-long compilations, and a few of them
+  also appear among all results.
+- **Search filters.** Author, genre, length and upload year. The year is when the video was
+  uploaded to YouTube, and the genre is added to the search words.
+- **The window always drags again.** A quick click on the title bar could leave it stuck until a
+  restart. The mini player can also be pulled by its cover.
+- **New Year snow** can be switched off in Themes as well as in Settings.
+- A new easter egg in search.
+
 ## What it does
 
 | | |
