@@ -307,7 +307,7 @@ function pager(view, list, data, r) {
     busy = true; eye.unobserve(mark);
     try {
       const d = isVideoSearch(r) ? await moreVideos(r, more) : await ask('more', { token: more, search: r.search != null });
-      const tail = list.querySelector('.list:last-of-type');
+      const tail = [...list.querySelectorAll('.list')].at(-1);
       for (const s of d.sections) {
         if (!s.title && tail && s.items[0].row) tail.append(...s.items.map((i, n) => row(i, { ctx: data.header, n: data.numbered && tail.children.length + n + 1 })));
         else list.append(section(s, data));
@@ -352,7 +352,7 @@ const GENRES = [['phonk', tx('Фонк')], ['rock', tx('Рок')], ['pop', tx('�
 // Seconds, from and below.
 const LENGTHS = { short: [0, 301], mid: [301, 1201], long: [1201, 3601], hour: [3601, Infinity], mixes: [1201, Infinity] };
 const OVER_20_MIN = 'EgIYAg==';
-const MIX_WORDS = /подборк|сборник|микс|плейлист|нарезк|\bmix\b|compilation|playlist/i;
+const MIX_WORDS = /подборк|сборник|(?<!ре)микс|плейлист|нарезк|\bmix\b|compilation|playlist/i;
 const isVideoSearch = (r) => r.search != null && (r.long || Object.values(r.f || {}).some(Boolean));
 const seconds = (clock) => String(clock).split(':').reduce((a, v) => a * 60 + +v, 0);
 function videoRequest(r) {
@@ -405,8 +405,12 @@ async function addMixes(me, r, list) {
   if (me !== visit || !items.length) return;
   const box = section({ title: '', items }, {});
   box.prepend(h('h2', {}, tx('Длинные подборки'), h('button', { onclick: () => go(mixes) }, tx('Показать всё'))));
-  if (MIX_WORDS.test(r.search) || !list.firstChild) list.prepend(box);
-  else list.firstChild.after(box);
+  const results = list.querySelector('.list');
+  if (MIX_WORDS.test(r.search) || !results) return list.prepend(box);
+  // YouTube Music's results are one long list: cut it after the best match and three more.
+  const rest = [...results.children].slice(4);
+  results.parentNode.after(box);
+  if (rest.length) box.after(h('section', {}, h('div', { class: 'list' }, rest)));
 }
 
 function hero(d) {

@@ -89,7 +89,9 @@ $('#open').onclick = () => post({ op: 'show' });
 $('#cover').onclick = (e) => { if (!onEdge(e)) post({ op: 'show' }); };
 // The cover is most of a small player, so it can be pulled too.
 let press = null;
-$('#cover').addEventListener('mousedown', (e) => { press = e.button === 0 && !onEdge(e) ? [e.screenX, e.screenY] : null; });
+// Any press elsewhere or a release forgets it: a later pull of a slider must not move the window.
+addEventListener('mousedown', (e) => { press = e.button === 0 && !onEdge(e) && e.target.closest('#cover') ? [e.screenX, e.screenY] : null; });
+addEventListener('mouseup', () => { press = null; });
 addEventListener('mousemove', (e) => {
   if (!press || !(e.buttons & 1) || Math.hypot(e.screenX - press[0], e.screenY - press[1]) < 5) return;
   press = null; post({ op: 'drag' });
