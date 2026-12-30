@@ -24,7 +24,7 @@ use tao::{
     event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget},
     monitor::MonitorHandle,
     platform::windows::{EventLoopBuilderExtWindows, IconExtWindows, WindowBuilderExtWindows, WindowExtWindows},
-    window::{Icon, ResizeDirection, Window, WindowBuilder},
+    window::{Icon, Window, WindowBuilder},
 };
 use tray_icon::{
     menu::{CheckMenuItem, ContextMenu, Menu, MenuEvent, MenuItem, PredefinedMenuItem},
@@ -429,17 +429,17 @@ fn log(text: &str) {
     }
 }
 
-fn direction(s: &str) -> Option<ResizeDirection> {
-    use ResizeDirection::*;
+/// Windows' hit code of the edge or corner being pulled.
+fn direction(s: &str) -> Option<usize> {
     Some(match s {
-        "n" => North,
-        "s" => South,
-        "e" => East,
-        "w" => West,
-        "ne" => NorthEast,
-        "nw" => NorthWest,
-        "se" => SouthEast,
-        "sw" => SouthWest,
+        "w" => 10,
+        "e" => 11,
+        "n" => 12,
+        "nw" => 13,
+        "ne" => 14,
+        "s" => 15,
+        "sw" => 16,
+        "se" => 17,
         _ => return None,
     })
 }
@@ -664,7 +664,7 @@ fn run() -> wry::Result<()> {
                 "do" => post(ui, &json!({"type": "hotkey", "action": v["action"]})),
                 "drag" => {
                     if let Some(m) = &mini {
-                        let _ = m.window.drag_window();
+                        hotkeys::drag(m.window.hwnd(), hotkeys::CAPTION);
                     }
                 }
                 "seek" => post(ui, &json!({"type": "seek", "to": v["to"]})),
@@ -759,11 +759,11 @@ fn run() -> wry::Result<()> {
                     let _ = player.load_url(HOME);
                 }
                 "drag" => {
-                    let _ = window.drag_window();
+                    hotkeys::drag(window.hwnd(), hotkeys::CAPTION);
                 }
                 "resize" => {
                     if let Some(d) = v["dir"].as_str().and_then(direction) {
-                        let _ = window.drag_resize_window(d);
+                        hotkeys::drag(window.hwnd(), d);
                     }
                 }
                 "keys" => {

@@ -21,6 +21,7 @@ one file, `veamusic.exe`. Put it anywhere and open it.
 | | |
 | --- | --- |
 | **Lyrics** | Line-by-line sync, translation, remixes, sped up and slowed versions, songs inside long mixes |
+| **Search** | Long mixes; filters by author, genre, length and upload year (these search YouTube itself, without your account) |
 | **Sound** | 18-band equalizer, presets, bass, stereo width, reverb, speed, volume levelling |
 | **Karaoke** | Voice removal, microphone with echo, scoring of notes and lines |
 | **Window** | Mini player, tray, global shortcuts, full-window "now playing" |
@@ -68,7 +69,7 @@ VeaMusic has no server of its own and collects no statistics.
 
 | Where | What is sent | When |
 | --- | --- | --- |
-| Google / YouTube | Everything the YouTube Music site itself sends; the video id of a long mix to read its description (without your cookies) | While you use it |
+| Google / YouTube | Everything the YouTube Music site itself sends; the video id of a long mix to read its description; the search words, to find long mixes and apply filters (the last two without your cookies) | While you use it |
 | [LRCLIB](https://lrclib.net) | Title, artist and length of a track | Lyrics search; can be turned off |
 | Google Translate | Lines of the lyrics | Only while translation is on |
 | GitHub | A request for the latest version number | Only when you press the version in Settings |

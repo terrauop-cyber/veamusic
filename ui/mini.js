@@ -87,6 +87,13 @@ $('#seek').oninput = (e) => { dragging = true; fill(+e.target.value); $('#t0').t
 $('#seek').onchange = (e) => { dragging = false; state.t = (e.target.value / 1000) * (state.dur || 0); stamp = performance.now(); post({ op: 'seek', to: state.t }); };
 $('#open').onclick = () => post({ op: 'show' });
 $('#cover').onclick = (e) => { if (!onEdge(e)) post({ op: 'show' }); };
+// The cover is most of a small player, so it can be pulled too.
+let press = null;
+$('#cover').addEventListener('mousedown', (e) => { press = e.button === 0 && !onEdge(e) ? [e.screenX, e.screenY] : null; });
+addEventListener('mousemove', (e) => {
+  if (!press || !(e.buttons & 1) || Math.hypot(e.screenX - press[0], e.screenY - press[1]) < 5) return;
+  press = null; post({ op: 'drag' });
+});
 $('#close').onclick = () => post({ op: 'close' });
 $('#size').onclick = () => post({ op: 'size', size: nextSize() });
 $('#download').onclick = () => post({ op: 'download' });

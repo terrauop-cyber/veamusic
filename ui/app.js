@@ -66,7 +66,7 @@ const waiting = new Map(), backlog = [];
 const forward = (msg) => post({ op: 'player', msg });
 function send(cmd, args = {}) { ready ? forward({ cmd, ...args }) : toast(tx('YouTube Music ещё загружается')); }
 // Requests that only read may be sent again; repeating a write could add a track twice.
-const READS = ['browse', 'more', 'search', 'suggest', 'lyrics', 'playlists', 'description'];
+const READS = ['browse', 'more', 'search', 'videos', 'suggest', 'lyrics', 'playlists', 'description'];
 function ask(cmd, args = {}) {
   return new Promise((ok, fail) => {
     const req = ++seq;
@@ -255,6 +255,7 @@ async function show() {
   if ((r.auth || r.home) && ready && !logged) return view.replaceChildren(empty(tx('Здесь будет твоя музыка'), tx('Войди в аккаунт Google, чтобы увидеть плейлисты, лайки и историю.'), tx('Войти'), login));
   view.replaceChildren(h('div', { class: 'grid' }, ...Array.from({ length: 10 }, () => h('div', { class: 'load' }))));
   if (r.home) return home(me);
+  if (r.search != null && isVideoSearch(r)) return videoSearch(me, r);
   try {
     const data = r.search != null ? await ask('search', { query: r.search, params: r.params }) : await ask('browse', { id: r.browse, params: r.params });
     if (me !== visit) return;
@@ -268,6 +269,7 @@ async function show() {
     if (!data.sections.length && r.made) list.append(empty(tx('Плейлист пока пустой'), tx('Найди трек и нажми плюс в его строке, чтобы добавить сюда.')));
     else if (!data.sections.length) list.append(empty(tx('Пусто'), data.message || tx('YouTube Music ничего не вернул для этой страницы.'), !logged && data.message ? tx('Войти') : null, login));
     if (data.more) pager(view, list, data, r);
+    if (r.search != null && !r.params) addMixes(me, r, list);
     if (r.y) view.scrollTop = r.y;
   } catch (e) {
     if (me === visit) view.replaceChildren(empty(tx('Не получилось загрузить'), e.message, tx('Повторить'), show));
@@ -304,20 +306,108 @@ function pager(view, list, data, r) {
     if (!e.isIntersecting || busy) return;
     busy = true; eye.unobserve(mark);
     try {
-      const d = await ask('more', { token: more, search: r.search != null });
+      const d = isVideoSearch(r) ? await moreVideos(r, more) : await ask('more', { token: more, search: r.search != null });
       const tail = list.querySelector('.list:last-of-type');
       for (const s of d.sections) {
         if (!s.title && tail && s.items[0].row) tail.append(...s.items.map((i, n) => row(i, { ctx: data.header, n: data.numbered && tail.children.length + n + 1 })));
         else list.append(section(s, data));
       }
-      more = d.sections.length ? d.more : null;
+      // A page of video results can be filtered away whole and still have a next one.
+      more = d.sections.length || isVideoSearch(r) ? d.more : null;
     } catch { more = null; }
     busy = false;
     if (more && mark.isConnected) eye.observe(mark);
   }, { root: view, rootMargin: '500px' });
   eye.observe(mark);
 }
-const filters = (r) => h('div', { class: 'chips' }, FILTERS.map(([n, p]) => h('button', { class: (r.params || '') === p ? 'on' : '', onclick: () => { route = { search: r.search, params: p }; show(); } }, n)));
+// The chips of YouTube Music, then our own two: long mixes and the filters, which search YouTube.
+function filters(r) {
+  const to = (more) => { route = { search: r.search, ...more }; show(); };
+  const used = Object.values(r.f || {}).some(Boolean);
+  const chips = h('div', { class: 'chips' },
+    FILTERS.map(([n, p]) => h('button', { class: !isVideoSearch(r) && (r.params || '') === p ? 'on' : '', onclick: () => to({ params: p }) }, n)),
+    h('button', { class: r.long ? 'on' : '', onclick: () => to({ long: true }) }, tx('Подборки')),
+    h('button', { class: used || r.panel ? 'on' : '', 'aria-expanded': String(!!r.panel), onclick: () => { r.panel = !r.panel; const at = $('#view .filters'); at.replaceWith(filterPanel(r)); } }, tx('Фильтры')));
+  return h('div', {}, chips, filterPanel(r));
+}
+function filterPanel(r) {
+  const f = r.f || {};
+  const pick = (name, list) => h('select', { class: 'pick', name }, list.map(([v, n]) => h('option', { value: v, selected: (f[name] || '') === v }, n)));
+  const year = (name) => h('input', { class: 'pick year', name, type: 'number', min: 2005, max: new Date().getFullYear(), placeholder: '—', value: f[name] });
+  const field = (label, ...kids) => h('label', {}, h('small', {}, label), ...kids);
+  const apply = (next) => { route = { search: r.search, long: r.long, f: next, panel: true }; show(); };
+  return h('form', { class: 'filters', hidden: !r.panel, onsubmit: (e) => { e.preventDefault(); apply(Object.fromEntries([...new FormData(e.target)].map(([k, v]) => [k, v.trim()]))); } },
+    field(tx('Автор'), h('input', { class: 'pick', name: 'author', value: f.author, autocomplete: 'off', spellcheck: 'false' })),
+    field(tx('Жанр'), pick('genre', [['', tx('Любой')], ...GENRES])),
+    field(tx('Длительность'), pick('len', [['', tx('Любая')], ['short', tx('До 5 минут')], ['mid', tx('5–20 минут')], ['long', tx('20–60 минут')], ['hour', tx('Больше часа')]])),
+    field(tx('Год загрузки: с'), year('from')), field(tx('по'), year('to')),
+    h('button', { class: 'pill main', type: 'submit' }, tx('Найти')),
+    h('button', { class: 'pill', type: 'button', onclick: () => apply({}) }, tx('Сбросить')),
+    h('p', {}, tx('Фильтры ищут по YouTube. Год — это когда ролик загрузили, а не когда вышла песня.')));
+}
+
+/* ---------- searching YouTube itself ---------- */
+const GENRES = [['phonk', tx('Фонк')], ['rock', tx('Рок')], ['pop', tx('Поп')], ['hip hop', tx('Хип-хоп')], ['rap', tx('Рэп')], ['electronic', tx('Электроника')],
+  ['house', tx('Хаус')], ['techno', 'Techno'], ['dubstep', tx('Дабстеп')], ['drum and bass', 'Drum & Bass'], ['metal', tx('Метал')], ['jazz', tx('Джаз')], ['classical music', tx('Классика')], ['lofi', 'Lo-fi']];
+// Seconds, from and below.
+const LENGTHS = { short: [0, 301], mid: [301, 1201], long: [1201, 3601], hour: [3601, Infinity], mixes: [1201, Infinity] };
+const OVER_20_MIN = 'EgIYAg==';
+const MIX_WORDS = /подборк|сборник|микс|плейлист|нарезк|\bmix\b|compilation|playlist/i;
+const isVideoSearch = (r) => r.search != null && (r.long || Object.values(r.f || {}).some(Boolean));
+const seconds = (clock) => String(clock).split(':').reduce((a, v) => a * 60 + +v, 0);
+function videoRequest(r) {
+  const f = r.f || {}, length = f.len || (r.long ? 'mixes' : '');
+  const words = [f.author, r.search.replace(/\.{2,}|…/g, ' ').trim(), f.genre];
+  // "Подборки" asks for a mix even when the words typed do not say so.
+  if (r.long && !MIX_WORDS.test(r.search)) words.push('mix');
+  if (+f.from) words.push(`after:${f.from - 1}-12-31`);
+  if (+f.to) words.push(`before:${+f.to + 1}-01-01`);
+  return { query: words.filter(Boolean).join(' '), params: LENGTHS[length]?.[0] >= 1200 ? OVER_20_MIN : undefined, hl: I18N.lang };
+}
+// YouTube's own length filter knows only a few ranges, and none for authors: check here.
+function sifted(r, items) {
+  const f = r.f || {}, [low, high] = LENGTHS[f.len || (r.long ? 'mixes' : '')] || [0, Infinity], who = (f.author || '').toLowerCase();
+  return items.filter((i) => { const s = seconds(i.dur); return s >= low && s < high && (!who || `${i.by} ${i.title}`.toLowerCase().includes(who)); });
+}
+// Pages of YouTube's results repeat each other here and there.
+const unseen = (seen, items) => items.filter((i) => !seen.has(i.play.videoId) && seen.add(i.play.videoId));
+async function moreVideos(r, token) {
+  const d = await ask('videos', { token, hl: I18N.lang }), items = unseen(r.seen, sifted(r, d.items));
+  return { sections: items.length ? [{ title: '', items }] : [], more: d.more };
+}
+async function videoSearch(me, r) {
+  const view = $('#view');
+  try {
+    r.seen = new Set();
+    let d = await ask('videos', videoRequest(r)), items = unseen(r.seen, sifted(r, d.items));
+    // Narrow filters can leave a first page nearly empty.
+    for (let n = 0; n < 4 && items.length < 10 && d.more && me === visit; n++) {
+      d = await ask('videos', { token: d.more, hl: I18N.lang });
+      items = items.concat(unseen(r.seen, sifted(r, d.items)));
+    }
+    if (me !== visit) return;
+    const list = h('div', {});
+    view.replaceChildren(filters(r), list);
+    if (items.length) list.append(section({ title: '', items }, {}));
+    else list.append(empty(tx('Пусто'), tx('Ничего не подошло под фильтры.')));
+    if (d.more && items.length) pager(view, list, { more: d.more }, r);
+    if (r.y) view.scrollTop = r.y;
+  } catch (e) {
+    if (me === visit) view.replaceChildren(filters(r), empty(tx('Не получилось загрузить'), e.message, tx('Повторить'), show));
+  }
+}
+// A few long mixes among the ordinary results: first when the words ask for a mix, else
+// after the best match. It arrives later and never holds the results up.
+async function addMixes(me, r, list) {
+  const mixes = { search: r.search, long: true };
+  let items;
+  try { items = sifted(mixes, (await ask('videos', videoRequest(mixes))).items).slice(0, 4); } catch { return; }
+  if (me !== visit || !items.length) return;
+  const box = section({ title: '', items }, {});
+  box.prepend(h('h2', {}, tx('Длинные подборки'), h('button', { onclick: () => go(mixes) }, tx('Показать всё'))));
+  if (MIX_WORDS.test(r.search) || !list.firstChild) list.prepend(box);
+  else list.firstChild.after(box);
+}
 
 function hero(d) {
   const x = d.header;
@@ -361,6 +451,9 @@ function row(i, { ctx, n } = {}) {
     h('div', { class: 'd' }, i.dur || ''));
 }
 
+// In the settings and next to the themes' own effects: people look for it in either place.
+const snowOption = () => h('label', { class: 'opt' }, h('span', {}, tx('Новогодний снег'), h('small', {}, tx('Лёгкий снег поверх окна. Замирает, когда окно не на переднем плане'))), h('input', { type: 'checkbox', checked: snow.wanted(), onchange: (e) => { prefs.snow = e.target.checked; save(); snow.sync(); } }));
+
 function themesPage() {
   const tile = (id, name, note, accent, bg, wall) => h('button', { class: 'theme' + (prefs.theme === id ? ' on' : ''), 'aria-pressed': String(prefs.theme === id), onclick: () => { prefs.theme = id; save(); applyTheme(); show(); } },
     h('div', { class: 'p', style: `background-color:${bg};${wall ? `background-image:url(${wall})` : ''}` }, h('i', { style: `background:${accent}` }), h('b', { style: `background:${accent}` })),
@@ -373,7 +466,7 @@ function themesPage() {
       tile('engine', 'Wallpaper Engine', engine ? engine.title : tx('Обои не найдены'), engine?.scheme || engineColor || '#A8C0EB', '#15161B', engineStill),
       tile('cover', tx('По обложке'), tx('Цвет играющего трека'), coverColor || css.getPropertyValue('--accent'), '#15161B'),
       ...Object.entries(PRESETS).map(([id, [n, a, b]]) => tile(id, n, tx('Своя палитра'), a, b))),
-    h('h2', {}, tx('Фон')), opt('wall', tx('Обои рабочего стола'), tx('Размытые обои под панелями, в любой теме')), opt('fx', tx('Эффект из Vealo'), tx('Снег, дождь, листья или искры в теме «Как в Vealo». Нужна «Плавная графика» в настройках')),
+    h('h2', {}, tx('Фон')), snowOption(), opt('wall', tx('Обои рабочего стола'), tx('Размытые обои под панелями, в любой теме')), opt('fx', tx('Эффект из Vealo'), tx('Снег, дождь, листья или искры в теме «Как в Vealo». Нужна «Плавная графика» в настройках')),
     h('h2', {}, tx('Поиск')), opt('eggs', tx('Пасхалки'), tx('Иногда при поиске выскакивает надпись'))];
 }
 
@@ -583,7 +676,7 @@ function settingsPage() {
   return [h('h1', {}, tx('Настройки')),
     h('label', { class: 'opt' }, h('span', {}, tx('Язык'), h('small', {}, tx('Определяется по стране и языкам Windows'))), language),
     h('label', { class: 'opt' }, h('span', {}, tx('Какую ссылку копировать'), h('small', {}, tx('Кнопка под обложкой и горячая клавиша'))), h('select', { class: 'pick', 'aria-label': tx('Какую ссылку копировать'), onchange: (e) => { prefs.linkType = e.target.value; save(); } }, Object.entries(LINKS).map(([k, [name]]) => h('option', { value: k, selected: (prefs.linkType || 'discord') === k }, name)))),
-    h('label', { class: 'opt' }, h('span', {}, tx('Новогодний снег'), h('small', {}, tx('Лёгкий снег поверх окна. Замирает, когда окно не на переднем плане'))), h('input', { type: 'checkbox', checked: snow.wanted(), onchange: (e) => { prefs.snow = e.target.checked; save(); snow.sync(); } })),
+    snowOption(),
     h('h2', {}, tx('Трей')),
     opt('closeToTray', tx('Крестик прячет в трей'), tx('Музыка играет дальше. Выйти совсем: правый клик по значку в трее, «Выйти»')),
     opt('minToTray', tx('Сворачивать тоже в трей'), tx('Кнопка «Свернуть» убирает окно с панели задач')),
@@ -802,10 +895,37 @@ function popEgg() {
     h('div', { class: 'pop', role: 'status' }, h('div', { class: 'egg' }, h('div', { class: 'big ' + e.move }, e.jet ? jet(e.jet) : e.big), h('h1', {}, e.say))));
 }
 
+/* ---------- the helicopter ---------- */
+const HELI_WORDS = /бразил|brazil|brasil|phonk|фонк|тикток|тик[ -]ток|tiktok|tik[ -]tok/i;
+// Seen from the side, nose to the right: our own drawing of an attack helicopter.
+const HELI = `<svg viewBox="0 0 240 90" aria-hidden="true">
+<g class="rotor"><path d="M14 17.500h105v3H14zM131 17.500h105v3H131z"/></g>
+<ellipse cx="125" cy="12" rx="11" ry="6"/><path d="M122 16h6v14h-6z"/>
+<path d="M10 24l12 2 12 24 58-6 14-13h38l12 10 10 1 14 9 22 4 12 7-6 5-28 2-10 7H112l-16-9-58-9-16 2-4-6 6-4z"/>
+<path class="glass" d="M148 44l9 1 10 8-22-1zM170 54l13 3 8 6h-23z"/>
+<path d="M14 54h30v3H14zM96 62h52v7H96zM101 70h42v5h-42zM200 66h24v3h-24zM190 62h8v10h-8z"/>
+<path d="M126 68l-10 14M164 70l4 12M40 55l-8 16" fill="none" stroke="currentColor" stroke-width="3"/>
+<circle cx="115" cy="82" r="6"/><circle cx="169" cy="82" r="6"/><circle cx="31" cy="72" r="4"/>
+<g class="tail"><path d="M17 10h3v32h-3zM2.500 24.500h32v3h-32z"/></g></svg>`;
+function flyHeli() {
+  if (matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  const t = document.createElement('template');
+  t.innerHTML = HELI;
+  const flight = h('div', { class: 'heli' }, t.content.firstChild);
+  flight.style.top = `${12 + Math.random() * 40}%`;
+  flight.addEventListener('animationend', (e) => e.target === flight && flight.remove());
+  document.querySelectorAll('.heli').forEach((x) => x.remove());
+  document.body.append(flight);
+}
+
 /* ---------- search ---------- */
 let typing, picked = -1, asked = 0;
 const q = $('#q'), sug = $('#suggest');
-const search = (t) => { t = t.trim(); if (!t) return; q.value = t; asked++; clearTimeout(typing); sug.hidden = true; go({ search: t }); maybeEgg() ? popEgg() : hideEgg(); };
+const search = (t) => {
+  t = t.trim(); if (!t) return; q.value = t; asked++; clearTimeout(typing); sug.hidden = true; go({ search: t });
+  // These words bring the helicopter every time, in place of the random captions.
+  if (prefs.eggs && HELI_WORDS.test(t)) { hideEgg(); flyHeli(); } else if (maybeEgg()) popEgg(); else hideEgg();
+};
 q.addEventListener('input', () => {
   clearTimeout(typing); const n = ++asked;
   if (!q.value.trim()) return void (sug.hidden = true);

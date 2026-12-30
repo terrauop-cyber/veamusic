@@ -226,6 +226,34 @@
     async search({ query, params }) {
       return parse(await fetchApi('/search', params ? { query, params } : { query }));
     },
+    // Long mixes and upload dates exist on YouTube itself, not in YouTube Music's search.
+    // Asked without cookies, like the description below.
+    async videos({ query, params, token: t, hl }) {
+      const r = await fetch('/youtubei/v1/search?prettyPrint=false', {
+        method: 'POST', credentials: 'omit', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ context: { client: { clientName: 'WEB', clientVersion: '2.20261220.00.00', hl } }, ...(t ? { continuation: t } : { query, params }) }),
+      });
+      if (!r.ok) throw new Error('search ' + r.status);
+      const items = [];
+      let more = null;
+      const walk = (n) => {
+        if (!n || typeof n !== 'object') return;
+        const v = n.videoRenderer;
+        // No length means a live stream.
+        if (v?.videoId && v.lengthText) {
+          const by = text(v.ownerText);
+          items.push({
+            title: text(v.title), by, dur: text(v.lengthText), art: thumb(v), play: { videoId: v.videoId }, row: true,
+            sub: [by, text(v.publishedTimeText), text(v.shortViewCountText)].filter(Boolean).join(' • '),
+          });
+          return;
+        }
+        more ||= n.continuationCommand?.token || null;
+        Object.values(n).forEach(walk);
+      };
+      walk(await r.json());
+      return { items, more };
+    },
     async suggest({ input }) {
       const j = await fetchApi('/music/get_search_suggestions', { input });
       return (j.contents || [])

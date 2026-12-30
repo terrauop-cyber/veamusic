@@ -17,6 +17,11 @@ extern "system" {
     fn RegisterHotKey(window: *mut c_void, id: i32, modifiers: u32, key: u32) -> i32;
     fn UnregisterHotKey(window: *mut c_void, id: i32) -> i32;
     fn GetForegroundWindow() -> *mut c_void;
+    fn GetAsyncKeyState(key: i32) -> i16;
+    fn GetSystemMetrics(index: i32) -> i32;
+    fn GetCursorPos(point: *mut [i32; 2]) -> i32;
+    fn ReleaseCapture() -> i32;
+    fn PostMessageW(window: *mut c_void, message: u32, wparam: usize, lparam: isize) -> i32;
     fn OpenClipboard(window: *mut c_void) -> i32;
     fn CloseClipboard() -> i32;
     fn EmptyClipboard() -> i32;
@@ -137,6 +142,30 @@ pub unsafe fn signal(message: *const c_void) -> Option<Signal> {
 pub fn is_foreground(window: isize) -> bool {
     unsafe { GetForegroundWindow() as isize == window }
 }
+
+/// Lets Windows move (`CAPTION`) or resize (any other hit code) a window that has no frame.
+///
+/// Not tao's `drag_window`: it remembers that a drag began until Windows reports its end. A
+/// request that arrives after the button is already up begins none, and from then on tao
+/// ignored every other one, so the window could no longer be moved.
+pub fn drag(window: isize, hit: usize) {
+    const WM_NCLBUTTONDOWN: u32 = 0x00A1;
+    const SM_SWAPBUTTON: i32 = 23;
+    unsafe {
+        // The left button, which is the right one for a left-handed mouse.
+        let key = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { 2 } else { 1 };
+        if GetAsyncKeyState(key) >= 0 {
+            return;
+        }
+        let mut at = [0i32; 2];
+        GetCursorPos(&mut at);
+        ReleaseCapture();
+        let lparam = (at[0] as u16 as u32 | (at[1] as u16 as u32) << 16) as i32 as isize;
+        PostMessageW(window as *mut c_void, WM_NCLBUTTONDOWN, hit, lparam);
+    }
+}
+
+pub const CAPTION: usize = 2;
 
 pub fn copy(text: &str) -> bool {
     const CF_UNICODETEXT: u32 = 13;
