@@ -27,6 +27,8 @@ const ICONS = {
   expand: '<path d="M14 4.500h5.500V10M19.500 4.500L13.500 10.500M10 19.500H4.500V14M4.500 19.500l6-6"/>',
   back: '<path d="M14.500 5.500L8 12l6.500 6.500"/>',
   copy: '<rect x="8.500" y="8.500" width="11" height="11" rx="2.500"/><path d="M15.500 5.500a1.500 1.500 0 0 0-1.500-1H6.500a2 2 0 0 0-2 2V14a1.500 1.500 0 0 0 1 1.500"/>',
+  translate: '<path d="M4 6.500h9M8.500 4.500v2M11 6.500c-1 4-3.500 6.500-7 8M6 9.500c1 2.200 2.800 3.800 5 4.800M12.500 20l4-9 4 9M13.900 17h5.200"/>',
+  latin: '<path d="M3 18L7.500 6 12 18M4.600 14h5.800M20.500 11v7"/><circle cx="17.500" cy="14.500" r="3"/>',
   mic: '<rect x="9" y="3.500" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/>',
   play: '<path class="f" d="M8 5.500v13l10.500-6.500z"/>',
   pause: '<path class="f" d="M7.500 6h2.500v12H7.500zM14 6h2.500v12H14z"/>',
@@ -994,7 +996,8 @@ const now = () => Math.min(state.dur || 0, base + passed());
 function seekTo(t) { if (!state.dur || state.ad) return; base = Math.max(0, Math.min(state.dur - 1, t)); stamp = performance.now(); tick(); followLyrics(base); send('seek', { to: base }); }
 async function side() {
   const box = $('#side');
-  document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
+  document.querySelectorAll('.tabs [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
+  if (tab !== 'lyrics' || !state.id) $('#lyr-tools').replaceChildren();
   if (tab === 'queue') {
     lyricsFor = '';
     if (!queue.items.length) return box.replaceChildren(empty(tx('Очередь пуста'), tx('Включи любой трек, и здесь появится продолжение.')));
@@ -1244,14 +1247,61 @@ async function translate(lines, to) {
   }
   return same ? { same } : { lines: out };
 }
-function translateButton(box) {
-  return h('button', { class: 'pill tr-toggle' + (translating ? ' main' : ''), 'aria-pressed': String(translating), onclick: () => {
-    translating = !translating;
-    // Draw both views again, or the other one stops following the song.
-    lyricsFor = ''; delete $('#s-lyrics').dataset.track;
-    if (tab === 'lyrics') side();
-    if (box !== $('#side')) showLyrics(box);
-  } }, translating ? tx('Убрать перевод') : tx('Перевод'));
+// Draw both views again, or the other one stops following the song.
+function redrawLyrics(box) {
+  lyricsFor = ''; delete $('#s-lyrics').dataset.track;
+  if (tab === 'lyrics') side();
+  if (box !== $('#side')) showLyrics(box);
+}
+const tool = (name, title, on, act) => h('button', { class: 'tool' + (on ? ' on' : ''), title, 'aria-label': title, 'aria-pressed': on === null ? null : String(on), onclick: act }, icon(name));
+// Translation and transcription, when there are words to work on. In the side panel they sit
+// beside the "Текст" tab, with the way into karaoke; on the whole window, above the lines.
+function lyricTools(box, texts) {
+  const side = box === $('#side');
+  const found = [
+    texts && tool('translate', translating ? tx('Убрать перевод') : tx('Перевод'), translating, () => { translating = !translating; redrawLyrics(box); }),
+    texts?.some((t) => FOREIGN.test(t)) && tool('latin', prefs.roman ? tx('Убрать транскрипцию') : tx('Латинская транскрипция'), !!prefs.roman, () => { prefs.roman = !prefs.roman; save(); redrawLyrics(box); }),
+    side && tool('mic', tx('Караоке: петь на всё окно'), null, () => { stage(true); startSinging(); }),
+  ].filter(Boolean);
+  if (side) $('#lyr-tools').replaceChildren(...found);
+  return found;
+}
+
+/* ---------- latin transcription ---------- */
+// A letter that is neither Latin nor Cyrillic.
+const FOREIGN = /(?![\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Common}\p{Script=Inherited}])\p{L}/u;
+const ROMAN = 'https://clients5.google.com/translate_a/single?client=dict-chrome-ex&sl=auto&tl=en&dt=rm';
+// One transcription per line that needs it. Google joins lines, so a mark keeps them apart.
+async function romanize(lines) {
+  const out = lines.map(() => ''), parts = [];
+  lines.forEach((line, i) => {
+    if (!FOREIGN.test(line)) return;
+    const last = parts.at(-1);
+    if (last && last.size + line.length < 1200) { last.at.push(i); last.size += line.length + 3; } else parts.push({ at: [i], size: line.length });
+  });
+  for (const part of parts) {
+    const r = await fetch(ROMAN, { method: 'POST', body: new URLSearchParams({ q: part.at.map((i) => lines[i].replaceAll('¶', ' ').trim()).join(' ¶ ') }) });
+    if (!r.ok) throw new Error('romanize ' + r.status);
+    const got = (await r.json())[0].map((x) => x?.[3]).filter(Boolean).join(' ').split('¶');
+    if (got.length !== part.at.length) throw new Error('romanize: lines');
+    part.at.forEach((i, n) => { out[i] = got[n].trim(); });
+  }
+  return out;
+}
+// The transcription stands right under the original, above the translation.
+function addRoman(box, id, lyrics, texts, rows, note) {
+  lyrics.rm ||= romanize(texts);
+  note.textContent = tx('Записываю латиницей…');
+  lyrics.rm.then((done) => {
+    if (box.dataset.track !== id || !prefs.roman) return;
+    note.textContent = done.some(Boolean) ? tx('Транскрипция от Google: эти строки уходят туда, только когда она включена') : '';
+    done.forEach((line, i) => line && rows[i].insertBefore(h('span', { class: 'rm' }, line), rows[i].querySelector('.tr')));
+  }, () => {
+    delete lyrics.rm; // try again next time
+    if (box.dataset.track !== id) return;
+    note.textContent = tx('Транскрипция сейчас недоступна');
+    toast('Транскрипция сейчас недоступна');
+  });
 }
 // Puts the translation under each line; the original stays.
 function addTranslation(box, id, lyrics, texts, rows, note) {
@@ -1273,6 +1323,7 @@ function addTranslation(box, id, lyrics, texts, rows, note) {
 }
 async function showLyrics(box) {
   const id = box.dataset.track = state.id;
+  lyricTools(box); // the last song's buttons must not stay
   // The length is needed to pick the right version and arrives a moment after the title.
   for (let n = 0; n < 30 && state.id === id && (!state.dur || state.ad); n++) {
     if (!n) box.replaceChildren(empty(state.ad ? tx('Текст появится после рекламы') : tx('Ищу текст'), ''));
@@ -1300,11 +1351,15 @@ async function showLyrics(box) {
     save(); lyricCache.delete(key); showLyrics(box);
   } }, l.choices.map((c) => h('option', { value: c.id, selected: c.on }, c.label)));
   if (other) foot.append(h('div', {}, tx('Другой текст: '), other));
-  const note = h('div', { class: 's' }), bar = h('div', { class: 'tr-bar' }, translateButton(box), picker);
+  const note = h('div', { class: 's' }), latinNote = h('div', { class: 's' });
+  const words = l.lines ? l.lines.map((x) => x.text || '') : l.text.split('\n');
+  const buttons = lyricTools(box, words), own = box !== $('#side') && h('div', { class: 'tools' }, buttons);
+  const bar = (own || picker) && h('div', { class: 'tr-bar' }, own, picker);
   if (!l.lines) {
-    const texts = l.text.split('\n'), plain = texts.map((x) => h('div', {}, x || ' '));
-    box.replaceChildren(h('div', { class: 'lyr plain' }, bar, note, plain, foot));
-    if (translating) addTranslation(box, id, l, texts, plain, note);
+    const plain = words.map((x) => h('div', {}, x || ' '));
+    box.replaceChildren(h('div', { class: 'lyr plain' }, ...[bar, latinNote, note, ...plain, foot].filter(Boolean)));
+    if (prefs.roman) addRoman(box, id, l, words, plain, latinNote);
+    if (translating) addTranslation(box, id, l, words, plain, note);
     return;
   }
   const shift = (by) => { prefs.lyricShift = { ...prefs.lyricShift, [key]: (prefs.lyricShift?.[key] || 0) + by }; save(); showLyrics(box); };
@@ -1314,8 +1369,9 @@ async function showLyrics(box) {
   if (moved) l.lines = (l.base ||= l.lines).map((x) => ({ ...x, t: Math.max(0, x.t + moved) }));
   else if (l.base) l.lines = l.base;
   const rows = l.lines.map((x) => h('button', { class: 'line', onclick: () => seekTo(x.t) }, x.text || '♪'));
-  box.replaceChildren(h('div', { class: 'lyr timed' }, bar, note, rows, foot));
-  if (translating) addTranslation(box, id, l, l.lines.map((x) => x.text || ''), rows, note);
+  box.replaceChildren(h('div', { class: 'lyr timed' }, ...[bar, latinNote, note, ...rows, foot].filter(Boolean)));
+  if (prefs.roman) addRoman(box, id, l, words, rows, latinNote);
+  if (translating) addTranslation(box, id, l, words, rows, note);
   const view = { box, rows, lines: l.lines, at: -2, free: 0 };
   for (const e of ['wheel', 'pointerdown']) box.addEventListener(e, () => { view.free = Date.now() + 4000; }, { passive: true });
   lyricViews.add(view); followLyrics(now(), true);
@@ -1689,7 +1745,7 @@ $('.right').addEventListener('wheel', (e) => {
 }, { passive: false });
 if (prefs.volume != null) $('#vol').value = prefs.volume;
 fill($('#vol'));
-document.querySelectorAll('.tabs button').forEach((b) => { b.onclick = () => { tab = b.dataset.tab; side(); }; });
+document.querySelectorAll('.tabs [data-tab]').forEach((b) => { b.onclick = () => { tab = b.dataset.tab; side(); }; });
 document.querySelectorAll('.win').forEach((b) => { b.append(icon(b.dataset.win)); b.onclick = () => post({ op: b.dataset.win }); });
 $('#titlebar').onmousedown = (e) => { if (e.button === 0 && !e.target.closest('button')) post({ op: e.detail === 2 ? 'max' : 'drag' }); };
 for (const [d, css] of Object.entries({

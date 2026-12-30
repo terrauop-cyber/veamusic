@@ -88,7 +88,7 @@ h1,h2,.brand{font-family:"Segoe UI Variable Display","Segoe UI",sans-serif}
 #now{padding:14px;display:flex;flex-direction:column;min-height:0;gap:12px}
 #cover{aspect-ratio:1;border-radius:14px;overflow:hidden;background:var(--hover);flex:none;box-shadow:var(--glow)}
 #cover img{width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .35s}#cover img.on{opacity:1}
-.tabs{display:flex;gap:4px}.tabs button{flex:1;padding:7px;border-radius:9px;color:var(--dim)}.tabs button[aria-selected=true]{background:var(--hover);color:var(--fg)}
+.tabs{display:flex;gap:4px;align-items:center}.tabs [data-tab]{flex:1;padding:7px;border-radius:9px;color:var(--dim)}.tabs button[aria-selected=true]{background:var(--hover);color:var(--fg)}
 #side{flex:1;overflow:auto;min-height:0;margin:0 -6px}
 #side .row{grid-template-columns:36px minmax(0,1fr) auto;gap:10px;padding:5px 6px}#side .row .art{width:36px;height:36px}
 #side .lyr{white-space:pre-wrap;font-size:15.5px;line-height:1.75;padding:4px 8px;user-select:text}
@@ -197,6 +197,10 @@ body.site #shell,body.site #dock{visibility:hidden}
 .lyr .pick{max-width:100%;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:4px}.lyr .pill{padding:5px 12px;margin-right:6px}
 /* The button stays in sight while the lines scroll under it. */
 .lyr .tr-bar{position:sticky;top:0;z-index:2;padding:0 8px 6px;pointer-events:none}.lyr .tr-bar .pill{pointer-events:auto;background:var(--bg)}.lyr .tr-bar .pill.main{background:var(--accent)}
+/* Small round buttons: beside the "Текст" tab, and above the lines on the whole window. */
+#lyr-tools{display:flex;gap:2px}.tool{width:30px;height:30px;flex:none;display:grid;place-items:center;border-radius:9px;color:var(--dim)}.tool svg{width:17px;height:17px}.tool:hover{background:var(--hover);color:var(--fg)}.tool.on{background:var(--accent);color:var(--on)}
+.tools{display:flex;justify-content:flex-end;gap:6px}.tools .tool{pointer-events:auto;background:var(--bg);border:1px solid var(--line)}.tools .tool.on{background:var(--accent)}
 .lyr>.s{white-space:normal;font-size:12px;line-height:1.35;padding:0 8px 8px}
+.lyr .rm{display:block;font-size:.72em;font-weight:500;line-height:1.35;font-style:italic;opacity:.85;white-space:normal}
 .lyr .tr{display:block;font-size:.72em;font-weight:500;line-height:1.35;opacity:.72;white-space:normal}
 select.pick{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px 10px}

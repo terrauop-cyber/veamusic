@@ -16,6 +16,12 @@ one file, `veamusic.exe`. Put it anywhere and open it.
 
 ![Search and synced lyrics](docs/screenshots/main.png)
 
+## New in 0.7
+
+- **Latin transcription** of lyrics written in other scripts: Japanese, Korean, Chinese, Greek,
+  Arabic and more. Made by Google, only while it is on.
+- Translation, transcription and **karaoke** are small buttons beside the "Lyrics" tab.
+
 ## New in 0.6
 
 - **Long mixes in search.** The new "Mixes" tab finds hour-long compilations, and a few of them
@@ -82,7 +88,7 @@ VeaMusic has no server of its own and collects no statistics.
 | --- | --- | --- |
 | Google / YouTube | Everything the YouTube Music site itself sends; the video id of a long mix to read its description; the search words, to find long mixes and apply filters (the last two without your cookies) | While you use it |
 | [LRCLIB](https://lrclib.net) | Title, artist and length of a track | Lyrics search; can be turned off |
-| Google Translate | Lines of the lyrics | Only while translation is on |
+| Google Translate | Lines of the lyrics | Only while translation or transcription is on |
 | GitHub | A request for the latest version number | Only when you press the version in Settings |
 | Image hosts of YouTube | A request for the cover | Showing or saving a cover |
 

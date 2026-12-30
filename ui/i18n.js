@@ -18,6 +18,12 @@ const I18N = (() => {
     return here ? mine.find((l) => here.includes(l)) || here[0] : mine[0] || 'en';
   }
   const DICT = {
+  "Латинская транскрипция": ["Latin transcription", "Латинська транскрипція", "Transcripción latina", "Transcrição latina", "Lateinische Umschrift", "Transcription latine", "拉丁字母转写", "ローマ字表記"],
+  "Убрать транскрипцию": ["Hide transcription", "Прибрати транскрипцію", "Quitar transcripción", "Ocultar transcrição", "Umschrift ausblenden", "Masquer la transcription", "隐藏转写", "ローマ字表記を隠す"],
+  "Караоке: петь на всё окно": ["Karaoke: sing on the whole window", "Караоке: співати на все вікно", "Karaoke: cantar en toda la ventana", "Karaokê: cantar em tela cheia", "Karaoke: im ganzen Fenster singen", "Karaoké : chanter en plein écran", "卡拉 OK：全窗口演唱", "カラオケ: 全画面で歌う"],
+  "Записываю латиницей…": ["Transcribing…", "Записую латиницею…", "Transcribiendo…", "Transcrevendo…", "Umschrift läuft…", "Transcription…", "正在转写…", "ローマ字に変換中…"],
+  "Транскрипция от Google: эти строки уходят туда, только когда она включена": ["Transcription by Google: these lines are sent there only while it is on", "Транскрипція від Google: ці рядки надсилаються туди, лише коли її ввімкнено", "Transcripción de Google: estas líneas se envían solo cuando está activada", "Transcrição do Google: estas linhas são enviadas só quando está ativada", "Umschrift von Google: Die Zeilen werden nur gesendet, solange sie an ist", "Transcription par Google : ces lignes ne sont envoyées que lorsqu’elle est activée", "由 Google 转写：仅在开启时发送这些歌词", "Google による表記: オンのときだけ歌詞が送信されます"],
+  "Транскрипция сейчас недоступна": ["Transcription is unavailable right now", "Транскрипція зараз недоступна", "La transcripción no está disponible ahora", "A transcrição está indisponível agora", "Umschrift ist gerade nicht verfügbar", "Transcription indisponible pour le moment", "暂时无法转写", "現在ローマ字表記は利用できません"],
   "Подборки": ["Mixes", "Добірки", "Mezclas", "Coletâneas", "Mixe", "Compilations", "合辑", "ミックス"],
   "Фильтры": ["Filters", "Фільтри", "Filtros", "Filtros", "Filter", "Filtres", "筛选", "フィルター"],
   "Длинные подборки": ["Long mixes", "Довгі добірки", "Mezclas largas", "Coletâneas longas", "Lange Mixe", "Longues compilations", "长合辑", "ロングミックス"],
