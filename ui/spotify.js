@@ -4,10 +4,11 @@
 // only to sign in, or when asked for. Its sound is protected: the equalizer cannot reach it.
 const spot = (() => {
   const OPS = ['toggle', 'next', 'prev', 'seek', 'volume', 'shuffle', 'repeat', 'like', 'jump', 'sound', 'spectrum', 'melody'];
-  let on = false, quiet = 0, shownId = '';
+  let on = false, quiet = 0, shownId = '', away = false;
   const cmd = (msg) => post({ op: 'spotify', do: 'cmd', msg });
   return {
     get on() { return on; },
+    get away() { return away; },
     takes: (name) => on && OPS.includes(name),
     run(name, args) {
       if (name === 'jump') return spotify.jump(args.index);
@@ -18,13 +19,15 @@ const spot = (() => {
     heard(m) {
       if (!prefs.spotify) return;
       if (m.page || m.reply) return spotify.heard(m);
-      if (m.playing) spotify.started();
+      if (m.playing && m.here) spotify.started();
       if (!on) {
-        if (!m.playing || performance.now() < quiet) return;
-        local.stop(true); on = true; shownId = '';
+        // Music on the user's phone is not ours to follow, unless it was started from here.
+        if (!m.playing || performance.now() < quiet || !m.here && !spotify.asked) return;
+        local.stop(true); on = true; shownId = ''; spotify.answered();
         if (ready) forward({ cmd: 'hold' });
         if (prefs.volume != null) cmd({ cmd: 'volume', to: prefs.volume });
       }
+      away = m.playing && !m.here;
       const now = {
         type: 'state', spotify: true, track: m.track, logged, id: 'spotify:' + (m.track || m.title + '/' + m.artist), title: m.title, sub: m.artist,
         links: [], art: /^https:\/\//.test(m.art) ? m.art : '', ad: m.ad, playing: m.playing, buffering: false, t: m.t, dur: m.dur, rate: 1,
@@ -43,6 +46,7 @@ const spot = (() => {
       if (!on) return;
       on = false; quiet = performance.now() + 2500; cmd({ cmd: 'pause' });
       if (keep) return;
+      onState({ ...state, playing: false }); // YouTube Music may need a moment to answer
       post({ op: 'local' });
       if (ready) forward({ cmd: 'release' });
     },
@@ -72,7 +76,7 @@ function placeSpotify() {
 
 /* ---------- our own pages with Spotify's lists ---------- */
 const spotify = (() => {
-  let logged = null, played = false, seq = 0, line = Promise.resolve(), list = [], from = '', awake = 0;
+  let logged = null, played = false, seq = 0, line = Promise.resolve(), list = [], from = '', awake = 0, wanted = -1e6;
   const waiting = new Map(), pages = new Map();
   const wake = () => { clearTimeout(awake); post({ op: 'spotify', do: 'wake' }); };
   // Chromium does not start music in a page that has never been visible, so until the first
@@ -116,18 +120,26 @@ const spotify = (() => {
     if (logged === false) return toast(tx('Сначала войди в Spotify'));
     if (row && spot.on && row.track === state.track) return send('toggle');
     list = rows || []; from = path;
-    try { await ask('play', { path, track: row?.track, index: row?.index }, true); } catch { toast(tx('Не получилось включить. Открой страницу Spotify и попробуй там')); }
+    wanted = performance.now();
+    try {
+      await ask('play', { path, track: row?.track, index: row?.index }, true);
+      setTimeout(() => { if (spot.on && spot.away) toast(tx('Spotify играет на другом устройстве. Выбери этот браузер на странице Spotify')); }, 5000);
+    } catch { toast(tx('Не получилось включить. Открой страницу Spotify и попробуй там')); }
   }
   const entry = (r) => ({ videoId: 'spotify:' + r.track, title: r.title, sub: r.sub, dur: r.dur, art: r.art });
   return {
     get logged() { return logged; },
+    // Whether a song has just been started with our buttons.
+    get asked() { return performance.now() - wanted < 20e3; },
+    answered() { wanted = -1e6; },
     open, start,
     more: (path, n) => ask('more', { path, from: n }, true),
     started() { if (!played) { played = true; rest(1500); } },
     jump(n) { if (list[n]) start(from, list, list[n]); },
     // The songs of the list it was started from; Spotify does not tell its own queue.
     queueFor(m, now) {
-      const at = list.findIndex((r) => r.track === m.track);
+      // The same song can go by another id in the player.
+      const same = list.findIndex((r) => r.track === m.track), at = same >= 0 ? same : list.findIndex((r) => r.title === m.title);
       if (at < 0) return { type: 'queue', at: 0, items: [{ videoId: now.id, title: now.title, sub: now.sub, dur: now.dur ? time(now.dur) : '', art: now.art }] };
       return { type: 'queue', at, items: list.slice(0, 500).map(entry) };
     },

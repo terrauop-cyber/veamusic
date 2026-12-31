@@ -1,30 +1,47 @@
-// Runs inside the official Spotify web player. What plays is read from what the page tells
-// Windows (navigator.mediaSession), and commands go the way media keys do. No account data and
-// no access tokens are touched. Volume, shuffle, repeat and likes have only buttons.
+// Runs inside the official Spotify web player. The song's name comes from what the page tells
+// Windows (navigator.mediaSession); whether it plays and where it stands, only from its bar:
+// the page never reports those. No account data and no access tokens are touched.
 (() => {
   if (location.hostname !== 'open.spotify.com' || window.top !== window) return;
   const send = (m) => window.ipc.postMessage(JSON.stringify(m));
   const session = navigator.mediaSession;
   const handlers = {};
-  let place = { position: 0, duration: 0, at: 0 }, sent = '', expected = 0, sentAt = 0, metaAt = 0, meta = '';
+  let sent = '', expected = 0, sentAt = 0, metaAt = 0, meta = '';
 
-  const setHandler = session.setActionHandler.bind(session), setPlace = session.setPositionState.bind(session);
+  const setHandler = session.setActionHandler.bind(session);
   session.setActionHandler = (name, run) => { handlers[name] = run; return setHandler(name, run); };
-  session.setPositionState = (p) => {
-    place = { position: p?.position || 0, duration: p?.duration || 0, at: performance.now() };
-    return setPlace(p);
-  };
+  // The page's players are never part of the document, so they are caught when they start.
+  const media = new Set(), start = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function (...a) { media.add(this); return start.apply(this, a); };
+  // Does the sound come from this page? Spotify can also be told to play on a phone.
+  // Muted loops are the moving covers.
+  const sounding = () => [...media].some((m) => !m.paused && !m.ended && !(m.muted && m.loop));
 
   const find = (id) => document.querySelector(`[data-testid="${id}"]`);
-  const playing = () => session.playbackState === 'playing';
-  let wasPlaying = false;
-  const time = () => Math.min(place.duration || Infinity, place.position + (wasPlaying ? (performance.now() - place.at) / 1000 : 0));
+  // The button shows two bars while something plays, and a triangle otherwise.
+  function playing() {
+    const b = find('control-button-playpause');
+    if (!b) return sounding();
+    return !b.disabled && b.getAttribute('aria-disabled') !== 'true' && (b.querySelector('path')?.getAttribute('d').match(/z/gi) || []).length > 1;
+  }
   const slider = (id) => find(id)?.querySelector('input[type=range]');
   // React only notices a value that was set the way a user's drag sets it.
   function drag(input, part) {
     if (!input || input.disabled) return false;
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, String(part * (+input.max || 1)));
     for (const type of ['input', 'change']) input.dispatchEvent(new Event(type, { bubbles: true }));
+    return true;
+  }
+  // In milliseconds on the page.
+  const length = () => (+slider('playback-progressbar')?.max || 0) / 1000;
+  const time = () => Math.min(length() || Infinity, (+(slider('playback-progressbar')?.value || find('playback-duration')?.dataset.testPosition) || 0) / 1000);
+  // A press on the bar itself: that is what the page seeks by.
+  function pressAt(id, part) {
+    const el = find(id)?.querySelector('[data-testid="progress-bar"]'), r = el?.getBoundingClientRect();
+    if (!r?.width) return drag(slider(id), part);
+    const o = { bubbles: true, cancelable: true, composed: true, button: 0, pointerId: 1, isPrimary: true, pointerType: 'mouse', clientX: r.left + r.width * Math.max(0, Math.min(1, part)), clientY: r.top + r.height / 2 };
+    el.dispatchEvent(new PointerEvent('pointerdown', { ...o, buttons: 1 }));
+    el.dispatchEvent(new PointerEvent('pointerup', { ...o, buttons: 0 }));
     return true;
   }
   const bar = () => find('now-playing-bar') || document;
@@ -38,11 +55,21 @@
     return '';
   }
 
+  // The same from the bar, should the page not have told Windows.
+  function shown() {
+    const w = find('now-playing-widget-v2') || find('now-playing-widget');
+    const text = (e) => (e?.innerText || e?.textContent || '').trim();
+    const src = w?.querySelector('img')?.src || '';
+    return w && {
+      title: text(w.querySelector('[data-testid="context-item-link"],[data-testid="context-item-info-title"]')),
+      artist: [...new Set([...w.querySelectorAll('a[href^="/artist/"]')].map(text))].join(', '),
+      artwork: src.startsWith('https://') ? [{ src, sizes: '300x300' }] : [],
+    };
+  }
   function report(force) {
-    const m = session.metadata;
+    const m = session.metadata?.title ? session.metadata : shown();
     if (!m?.title) return;
     const on = playing();
-    if (on !== wasPlaying) { place = { ...place, position: time(), at: performance.now() }; wasPlaying = on; }
     // The link to a new song appears a moment after its name.
     const name = m.title + '\n' + m.artist;
     if (name !== meta) { meta = name; metaAt = performance.now(); }
@@ -52,7 +79,7 @@
     const state = {
       track: track(), title: m.title, artist: m.artist,
       art: [...(m.artwork || [])].sort((a, b) => parseInt(b.sizes) - parseInt(a.sizes))[0]?.src || '',
-      playing: on, ad: !!kind && kind !== 'ad-type-none', dur: place.duration,
+      playing: on, here: sounding(), ad: !!kind && kind !== 'ad-type-none', dur: length(),
       volume: volume ? Math.round((+volume.value / (+volume.max || 1)) * 100) : 100,
       liked: likeButton()?.getAttribute('aria-checked') === 'true',
       shuffle: find('control-button-shuffle')?.getAttribute('aria-checked') === 'true',
@@ -73,7 +100,7 @@
     prev: () => (handlers.previoustrack ? handlers.previoustrack({ action: 'previoustrack' }) : press('control-button-skip-back')),
     seek: ({ to }) => {
       if (handlers.seekto) handlers.seekto({ action: 'seekto', seekTime: to });
-      else if (place.duration) drag(slider('playback-progressbar'), to / place.duration);
+      else if (length()) pressAt('playback-progressbar', to / length());
     },
     volume: ({ to }) => drag(slider('volume-bar'), to / 100),
     shuffle: () => press('control-button-shuffle'),
@@ -154,11 +181,19 @@
       // Grey stand-ins mean that a part is still on its way.
       const part = main()?.querySelector('[data-testid*="skeleton"],[aria-busy="true"]') && !after(5000);
       calm = fresh && !part && size && now + size === last ? calm + 1 : 0; last = now + size;
-      // Long lists grow in portions: with songs still missing, wait until the growth has ended.
-      if (calm >= (rows().length < total() ? 12 : 3)) return;
+      // Long lists grow in portions with pauses between them, and only when nudged after a rest.
+      // Rows still to come are marked: one such mark at either end is always there.
+      const missing = rows().length < total(), coming = all(main(), '[data-testid="tracklist-row-placeholder"]').length > 2;
+      if (missing && calm % 5 === 4) nudge();
+      if (calm >= (!missing ? 3 : coming && !after(7000) ? 1e3 : 12)) return;
     }
   }
   const scroller = () => { let e = main()?.querySelector('[data-testid="tracklist-row"]'); while ((e = e?.parentElement)) if (/auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 50) return e; };
+  function nudge() {
+    const e = scroller();
+    if (!e) return;
+    for (const y of [1, 0]) { e.scrollTop = y; e.dispatchEvent(new Event('scroll')); }
+  }
   const asks = {
     async open({ path }) {
       await visit(path);
