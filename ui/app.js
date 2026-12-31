@@ -46,6 +46,7 @@ const ICONS = {
   sliders: '<path d="M6 4v7M6 15v5M12 4v3M12 11v9M18 4v9M18 17v3M4 13h4M10 9h4M16 15h4"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3.500v2.700M12 17.800v2.700M3.500 12h2.700M17.800 12h2.700M6 6l1.900 1.900M16.100 16.100L18 18M18 6l-1.900 1.900M7.900 16.100L6 18"/>',
   discord: '<path d="M7.500 6.500C10.300 5.300 13.700 5.300 16.500 6.500c2 3 3 6.500 2.800 10.200-1.400 1-2.700 1.600-4 1.900l-1-1.900c-1.500.4-3.100.4-4.600 0l-1 1.900c-1.300-.3-2.600-.9-4-1.900C4.500 13 5.500 9.500 7.500 6.500z"/><circle class="f" cx="9.300" cy="12.500" r="1.200"/><circle class="f" cx="14.700" cy="12.500" r="1.200"/>',
+  spotify: '<circle cx="12" cy="12" r="8.500"/><path d="M7.500 9.700c3-.9 6.400-.6 9 .8M8.200 12.500c2.500-.7 5.200-.4 7.300.8M8.900 15.100c1.900-.5 3.900-.3 5.500.6"/>',
   osu: '<circle cx="12" cy="12" r="8.500"/><circle class="f" cx="12" cy="12" r="3.500"/>',
   download: '<path d="M12 4v11M7 10.500l5 5 5-5M5 20h14"/>',
   picture: '<rect x="3.500" y="5" width="17" height="14" rx="2.500"/><circle cx="9" cy="10" r="1.600"/><path d="M5 17l5-4.500 3.500 3 3-2.500 3.500 3"/>',
@@ -69,8 +70,8 @@ let ready = false, logged = false, seq = 0;
 const waiting = new Map(), backlog = [];
 const forward = (msg) => post({ op: 'player', msg });
 // While a song of osu! plays, the same buttons drive our own player.
-const forPlayer = (msg) => { if (local.takes(msg.cmd)) { local.run(msg.cmd, msg); if (msg.cmd !== 'volume' || !ready) return; } forward(msg); };
-function send(cmd, args = {}) { ready || local.takes(cmd) ? forPlayer({ cmd, ...args }) : toast(tx('YouTube Music ещё загружается')); }
+const forPlayer = (msg) => { if (source()?.takes(msg.cmd)) { source().run(msg.cmd, msg); if (msg.cmd !== 'volume' || !ready) return; } forward(msg); };
+function send(cmd, args = {}) { ready || source()?.takes(cmd) ? forPlayer({ cmd, ...args }) : toast(tx('YouTube Music ещё загружается')); }
 // Requests that only read may be sent again; repeating a write could add a track twice.
 const READS = ['browse', 'more', 'search', 'videos', 'suggest', 'lyrics', 'playlists', 'description'];
 function ask(cmd, args = {}) {
@@ -230,7 +231,7 @@ const effects = (() => {
 const NAV = [
   ['home', tx('Главная'), { home: true }],
   ['library', tx('Плейлисты'), { browse: 'FEmusic_liked_playlists', auth: true }], ['heart', tx('Понравилось'), { browse: 'VLLM', auth: true }],
-  ['clock', tx('История'), { browse: 'FEmusic_history', auth: true }], ['osu', 'osu!', { osu: true }], null, ['sliders', tx('Эквалайзер'), { eq: true }], ['keys', tx('Клавиши'), { keys: true }], ['palette', tx('Темы'), { themes: true }], ['gear', tx('Настройки'), { settings: true }],
+  ['clock', tx('История'), { browse: 'FEmusic_history', auth: true }], ['osu', 'osu!', { osu: true }], ['spotify', 'Spotify', { spotify: true }], null, ['sliders', tx('Эквалайзер'), { eq: true }], ['keys', tx('Клавиши'), { keys: true }], ['palette', tx('Темы'), { themes: true }], ['gear', tx('Настройки'), { settings: true }],
 ];
 const FILTERS = [[tx('Всё'), ''], [tx('Треки'), 'EgWKAQIIAWoSEAUQCRAKEAMQBBAOEBUQEBAR'], [tx('Альбомы'), 'EgWKAQIYAWoSEAUQCRAKEAMQBBAOEBUQEBAR'], [tx('Исполнители'), 'EgWKAQIgAWoSEAUQCRAKEAMQBBAOEBUQEBAR'], [tx('Видео'), 'EgWKAQIQAWoSEAUQCRAKEAMQBBAOEBUQEBAR']];
 const trail = [];
@@ -244,7 +245,7 @@ function go(r, back) {
 }
 function drawRail() {
   $('#rail').replaceChildren(
-    ...NAV.filter((n) => !n?.[2].osu || prefs.osu).flatMap((n) => n ? h('button', { class: JSON.stringify(route) !== '' && ((n[2].browse && n[2].browse === route?.browse) || (n[2].themes && route?.themes) || (n[2].home && route?.home) || (n[2].keys && route?.keys) || (n[2].settings && route?.settings) || (n[2].eq && route?.eq) || (n[2].osu && route?.osu)) ? 'on' : '', title: n[1], onclick: () => go({ ...n[2] }) }, icon(n[0]), h('span', {}, n[1])) : [h('button', { title: tx('Новый плейлист'), onclick: (e) => openPicker(e.currentTarget, null) }, icon('plus'), h('span', {}, tx('Новый плейлист'))), h('div', { class: 'grow' })]),
+    ...NAV.filter((n) => (!n?.[2].osu || prefs.osu) && (!n?.[2].spotify || prefs.spotify)).flatMap((n) => n ? h('button', { class: JSON.stringify(route) !== '' && ((n[2].browse && n[2].browse === route?.browse) || (n[2].themes && route?.themes) || (n[2].home && route?.home) || (n[2].keys && route?.keys) || (n[2].settings && route?.settings) || (n[2].eq && route?.eq) || (n[2].osu && route?.osu) || (n[2].spotify && route?.spotify)) ? 'on' : '', title: n[1], onclick: () => go({ ...n[2] }) }, icon(n[0]), h('span', {}, n[1])) : [h('button', { title: tx('Новый плейлист'), onclick: (e) => openPicker(e.currentTarget, null) }, icon('plus'), h('span', {}, tx('Новый плейлист'))), h('div', { class: 'grow' })]),
     h('button', { title: logged ? tx('Сайт YT Music') : tx('Войти'), onclick: () => (logged ? site(true) : login()) }, icon(logged ? 'globe' : 'user'), h('span', {}, logged ? tx('Сайт YT Music') : tx('Войти'))),
   );
 }
@@ -253,8 +254,10 @@ const empty = (title, body, label, act) => h('div', { class: 'empty' }, h('b', {
 async function show() {
   const view = $('#view'), me = ++visit, r = route;
   view.scrollTop = 0;
+  placeSpotify();
+  if (r.spotify) return view.replaceChildren(empty('Spotify', tx('Открываю Spotify…')));
   if (r.osu) return view.replaceChildren(...osuPage(r));
-  if (r.eq) return view.replaceChildren(...eqPage());
+  if (r.eq) return view.replaceChildren(...(spot.on ? [h('p', { class: 's', style: 'white-space:normal' }, tx('Сейчас играет Spotify: его звук защищён, эквалайзер на него не действует'))] : []), ...eqPage());
   if (r.settings) return view.replaceChildren(...settingsPage());
   if (r.keys) return view.replaceChildren(...keysPage());
   if (r.themes) return view.replaceChildren(...themesPage());
@@ -439,7 +442,7 @@ function section(s, d) {
   }
   return box;
 }
-function play(p) { if (ready) local.stop(); send('play', p); }
+function play(p) { if (ready) { local.stop(); spot.stop(); } send('play', p); }
 function open(i) {
   if (i.run) return i.run();
   if (i.page && !(i.play?.videoId && i.row)) go({ browse: i.page.id, params: i.page.params });
@@ -456,7 +459,7 @@ const linked = (i) => i.links?.some((l) => l.page)
   ? i.links.map((l) => l.page ? h('button', { class: 'link', onclick: (e) => { e.stopPropagation(); go({ browse: l.page.id, params: l.page.params }); } }, l.text) : l.text) : [i.sub];
 function row(i, { ctx, n } = {}) {
   const act = () => open(i), id = i.play?.videoId;
-  const add = (next) => async (e) => { e.stopPropagation(); if (local.on) return toast(tx('Сейчас играет osu!, у неё своя очередь')); try { await ask('enqueue', { videoId: id, next }); toast(next ? tx('Сыграет следующим') : tx('Добавлено в очередь')); } catch (x) { toast(x.message); } };
+  const add = (next) => async (e) => { e.stopPropagation(); if (local.on) return toast(tx('Сейчас играет osu!, у неё своя очередь')); if (spot.on) return toast(tx('Сейчас играет Spotify, у него своя очередь')); try { await ask('enqueue', { videoId: id, next }); toast(next ? tx('Сыграет следующим') : tx('Добавлено в очередь')); } catch (x) { toast(x.message); } };
   return h('div', { class: `row${i.top ? ' top' : ''}${id && id === state.id ? ' cur' : ''}`, 'data-v': id, tabindex: 0, role: 'button', 'aria-label': i.title, onclick: act, onkeydown: press(act) },
     h('div', { class: 'art' }, n ? String(n) : img(i.art || ctx?.art, i.top ? 200 : 96)),
     h('div', { style: 'min-width:0' }, h('div', { class: 't', title: i.title }, i.title), h('div', { class: 's' }, linked(i))),
@@ -564,7 +567,7 @@ function response(s) {
 }
 let soundSave;
 function sendSound() {
-  if (!ready && !local.on) return;
+  if (!ready && !source()) return;
   // While singing the original voice goes, whatever the equalizer is set to.
   const now = soundNow(), sing = singing && prefs.voice.mute;
   const s = sing ? { ...(now.on ? now : { ...SOUND, speed: now.speed, pitch: now.pitch }), on: true, karaoke: true } : now, at = response(s);
@@ -691,6 +694,7 @@ function settingsPage() {
     h('label', { class: 'opt' }, h('span', {}, tx('Какую ссылку копировать'), h('small', {}, tx('Кнопка под обложкой и горячая клавиша'))), h('select', { class: 'pick', 'aria-label': tx('Какую ссылку копировать'), onchange: (e) => { prefs.linkType = e.target.value; save(); } }, Object.entries(LINKS).map(([k, [name]]) => h('option', { value: k, selected: (prefs.linkType || 'discord') === k }, name)))),
     snowOption(),
     ...osuSettings(),
+    ...spotifySettings(),
     ...discordSettings(),
     h('h2', {}, tx('Трей')),
     opt('closeToTray', tx('Крестик прячет в трей'), tx('Музыка играет дальше. Выйти совсем: правый клик по значку в трее, «Выйти»')),
@@ -721,7 +725,7 @@ function withFresh(items) {
   return [...fresh().filter((p) => !known.has('VL' + p.id)).map((p) => ({ title: p.title, sub: tx('Новый плейлист'), art: '', play: { playlistId: p.id }, page: { id: 'VL' + p.id, type: 'playlist' } })), ...items];
 }
 let mine = [], picker = null;
-function closePicker() { picker?.box.remove(); picker = null; }
+function closePicker() { picker?.box.remove(); picker = null; placeSpotify(); }
 // track: { id, title }, or null to only create a playlist.
 function openPicker(anchor, track) {
   const again = picker?.anchor === anchor;
@@ -733,7 +737,7 @@ function openPicker(anchor, track) {
   const list = h('div', { class: 'plist' });
   const box = h('div', { class: 'picker', role: 'dialog', 'aria-label': track ? tx('Добавить в плейлист') : tx('Новый плейлист') },
     h('div', { class: 't' }, track ? track.title || tx('Играющий трек') : tx('Новый плейлист')), field, list);
-  const self = picker = { box, anchor };
+  const self = picker = { box, anchor }; placeSpotify();
   let busy = false, loading = !!track, failed = '';
   const run = async (job) => {
     if (busy) return;
@@ -973,7 +977,7 @@ function onState(s) {
   $('#d-title').textContent = s.ad ? tx('Реклама') : s.title || tx('Ничего не играет');
   if (changed) $('#d-sub').replaceChildren(...(s.links?.length ? linked({ links: s.links, sub: s.sub }) : [s.sub]));
   setIcon($('#play'), s.playing ? 'pause' : 'play'); $('#play').classList.toggle('wait', s.buffering);
-  $('#like').classList.toggle('on', s.liked); $('#like').disabled = !logged || !s.id || !!s.local; $('#share').disabled = $('#addto').disabled = !s.id || !!s.local; $('#download').disabled = !s.id || !!s.ad || !!s.local; $('#cover-save').disabled = !s.art || !!s.ad;
+  $('#like').classList.toggle('on', s.liked); $('#like').disabled = !(logged || s.spotify) || !s.id || !!s.local; $('#share').disabled = !s.id || !!s.local || !!s.spotify && !s.track; $('#addto').disabled = !s.id || !!s.local || !!s.spotify; $('#download').disabled = !s.id || !!s.ad || !!s.local || !!s.spotify; $('#cover-save').disabled = !s.art || !!s.ad;
   $('#shuffle').classList.toggle('on', s.shuffle);
   $('#repeat').classList.toggle('on', s.repeat !== 'NONE'); setIcon($('#repeat'), s.repeat === 'ONE' ? 'repeat1' : 'repeat');
   $('#seek').disabled = s.ad;
@@ -1173,7 +1177,7 @@ async function findLyrics(track) {
   const quiet = (job) => job.catch(() => { failed = true; return null; });
   const open = prefs.openLyrics ? await quiet(openLyrics(track)) : null;
   if (open?.lines || track.pick && open) return { found: open };
-  const own = track.part || track.local ? null : await quiet(ask('lyrics', { videoId: track.videoId }));
+  const own = track.part || track.local || track.spotify ? null : await quiet(ask('lyrics', { videoId: track.videoId }));
   let found = own || open || await quiet(originalLyrics(track));
   // Last, the same title under any artist, marked as a guess.
   // Not for a song of a mix that names its artist: another artist's words would mislead.
@@ -1185,7 +1189,7 @@ function getLyrics(part) {
   if (!lyricCache.has(id)) {
     const artist = state.links?.find((l) => l.page)?.text || (state.sub || '').split(/,| & | • /)[0];
     const track = part.entry ? { title: part.entry.name, artist: '', dur: part.entry.dur, part: true, pick: prefs.lyricPick?.[id] }
-      : { videoId: state.id, local: state.local, title: state.local ? state.title.replace(/\s*[([](?:tv|cut|short|full|game|movie)\s?(?:size|ver|edit|version)[^)\]]*[)\]]/gi, '') : state.title, artist, dur: state.dur, pick: prefs.lyricPick?.[id] };
+      : { videoId: state.id, local: state.local, spotify: state.spotify, title: state.local ? state.title.replace(/\s*[([](?:tv|cut|short|full|game|movie)\s?(?:size|ver|edit|version)[^)\]]*[)\]]/gi, '') : state.title, artist, dur: state.dur, pick: prefs.lyricPick?.[id] };
     const job = findLyrics(track).then(({ found, failed }) => {
       if (failed && !found) lyricCache.delete(id); // busy or offline: ask again next time
       return found;
@@ -1201,7 +1205,7 @@ const lists = new Map();
 let chosen = {}; // picked by hand in a list without times
 const LONG = 8 * 60;
 async function listFor(id, length) {
-  if (length < LONG || id.startsWith('osu:')) return [];
+  if (length < LONG || /^(osu|spotify):/.test(id)) return [];
   if (!lists.has(id)) {
     const about = await ask('description', { videoId: id }).catch(() => null);
     if (about == null) return [];
@@ -1459,6 +1463,7 @@ function tuneVoice() {
 }
 async function startSinging() {
   if (singBusy) return;
+  if (spot.on) return toast(tx('Караоке со Spotify не работает: его звук защищён'));
   singBusy = true; stopSinging(true);
   try {
     const { device, speakers } = prefs.voice;
@@ -1633,7 +1638,7 @@ async function findMic() {
 let staged = false;
 function stage(on) {
   staged = on; document.body.classList.toggle('stage', on); $('#stage').hidden = !on;
-  $('#expand').classList.toggle('on', on); closePicker(); paintStage();
+  $('#expand').classList.toggle('on', on); closePicker(); placeSpotify(); paintStage();
   if (on) paintSing(); else stopSinging(); // never listen on a screen that does not show it
 }
 function paintStage() {
@@ -1665,7 +1670,7 @@ function site(on) {
   if (!on && signingIn && !logged) post({ op: 'reload' });
   signingIn = on && !logged; note(''); document.body.classList.toggle('site', on); $('#site-back').hidden = !on;
   post({ op: 'site', show: on });
-  snow.sync();
+  snow.sync(); placeSpotify();
 }
 function login() { site(true); post({ op: 'login' }); }
 function note(text) { $('#site-note').textContent = text; }
@@ -1695,8 +1700,9 @@ setTimeout(() => {
 }, 25000);
 window.__vea = (m) => {
   if (m.type === 'reply') { const w = waiting.get(m.req); waiting.delete(m.req); if (w) m.error ? w.fail(new Error(m.error)) : w.ok(m.data); }
-  else if (m.type === 'state') local.on ? local.other(m) : onState(m);
-  else if (m.type === 'queue') { if (local.on) return; queue = m; if (tab === 'queue') side(); }
+  else if (m.type === 'state') source() ? meanwhile(m) : onState(m);
+  else if (m.type === 'spotify') spot.heard(m.state);
+  else if (m.type === 'queue') { if (source()) return; queue = m; if (tab === 'queue') side(); }
   else if (m.type === 'vealo') { vealo = m.theme; applyTheme(); if (route?.themes) show(); }
   else if (m.type === 'engine') readEngine(m.wallpaper);
   else if (m.type === 'hotkey') DO[m.action]?.();
@@ -1710,7 +1716,7 @@ window.__vea = (m) => {
   else if (m.type === 'minisize') { prefs.miniSize = m.size; save(); if (route?.settings) show(); }
   else if (m.type === 'miniontop') { prefs.miniOnTop = m.on; save(); if (route?.settings) show(); }
   else if (m.type === 'jump') send('jump', { index: m.index });
-  else if (m.type === 'position') local.tell();
+  else if (m.type === 'position') source()?.tell();
   else if (m.type === 'osu') onOsu(m);
   else if (m.type === 'discord') onDiscord(m.how);
   else if (m.type === 'volume') setVolume(+m.to || 0);
@@ -1739,7 +1745,7 @@ $('#searchbox span').append(icon('search'));
 for (const id of ['shuffle', 'prev', 'next', 'repeat', 'like']) $('#' + id).onclick = () => send(id);
 $('#play').onclick = () => (state.id ? send('toggle') : toast(tx('Сначала выбери трек')));
 $('#expand').onclick = () => stage(!staged);
-$('#addto').onclick = (e) => state.id && !state.local && openPicker(e.currentTarget, { id: state.id, title: state.title });
+$('#addto').onclick = (e) => state.id && !source() && openPicker(e.currentTarget, { id: state.id, title: state.title });
 setIcon($('#todiscord'), 'discord'); paintDiscord();
 $('#todiscord').onclick = playingToDiscord;
 $('#todiscord').addEventListener('contextmenu', (e) => botMenu(e.currentTarget));
@@ -1787,3 +1793,5 @@ addEventListener('keydown', (e) => {
 applyTheme(); side(); go(sessionStorage.settings ? { settings: true } : { home: true }); delete sessionStorage.settings;
 post({ op: 'ready' }); registerKeys(); sendOptions();
 if (prefs.osu) osuScan('scan');
+new ResizeObserver(placeSpotify).observe($('#main'));
+if (prefs.spotify) spot.tell(); // this page may have been reloaded while Spotify played on

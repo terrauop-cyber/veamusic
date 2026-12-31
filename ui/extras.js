@@ -12,6 +12,10 @@ function shareLink() {
   if (!state.id) return;
   const [, make] = LINKS[prefs.linkType] || LINKS.discord;
   copiedText = tx('Ссылка скопирована');
+  if (state.spotify) {
+    const link = spotifyLink(), kind = prefs.linkType || 'discord';
+    return link && post({ op: 'copy', text: kind === 'discord' ? 'm!play ' + link : kind === 'titled' ? `${state.sub} — ${state.title}\n${link}` : link });
+  }
   post({ op: 'copy', text: make(state.id, state.title || '', state.sub || '') });
 }
 

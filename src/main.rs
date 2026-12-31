@@ -65,6 +65,8 @@ fn browser_args() -> &'static str {
 }
 /// What runs inside the YouTube Music page. Wrapped, so that nothing of it becomes global there.
 const BRIDGE: &str = concat!("(()=>{", include_str!("../ui/sound.js"), include_str!("../ui/bridge.js"), "})()");
+const SPOTIFY: &str = "https://open.spotify.com/";
+const SPOTIFY_HOST: &str = "open.spotify.com";
 const PLAYER_HOST: &str = "music.youtube.com";
 /// Where new versions are published.
 const RELEASES: &str = "https://github.com/terrauop-cyber/veamusic/releases/latest";
@@ -80,6 +82,8 @@ enum Msg {
     Mini(Value),
     /// Songs of osu! and the folder the user chose; None when a search begins.
     Osu(Option<(Vec<osu::Song>, String)>),
+    /// What Spotify's page reports.
+    Spotify(Value),
     /// How handing a command to Discord went.
     Discord(&'static str),
     /// A tray menu item, or "show" for a click and for a second start.
@@ -152,6 +156,7 @@ fn asset(path: &str, pictures: &Mutex<Pictures>) -> Response<Cow<'static, [u8]>>
         "/extras.js" => ("text/javascript; charset=utf-8", include_bytes!("../ui/extras.js").into()),
         "/sound.js" => ("text/javascript; charset=utf-8", include_bytes!("../ui/sound.js").into()),
         "/discord.js" => ("text/javascript; charset=utf-8", include_bytes!("../ui/discord.js").into()),
+        "/spotify.js" => ("text/javascript; charset=utf-8", include_bytes!("../ui/spotify.js").into()),
         "/osu.js" => ("text/javascript; charset=utf-8", include_bytes!("../ui/osu.js").into()),
         "/app.js" => ("text/javascript; charset=utf-8", include_bytes!("../ui/app.js").into()),
         "/mini" => ("text/html; charset=utf-8", include_bytes!("../ui/mini.html").into()),
@@ -461,6 +466,32 @@ fn follow(v: Value, mini: &Option<Mini>, mixer: &std::sync::mpsc::Sender<()>, st
     *known = v;
 }
 
+/// Spotify's own web player, made only once somebody opens it: it costs a process of its own.
+fn open_spotify(window: &Window, context: &mut WebContext, bounds: Rect, proxy: EventLoopProxy<Msg>) -> wry::Result<WebView> {
+    WebViewBuilder::new_with_web_context(context)
+        .with_url(SPOTIFY)
+        .with_permission_handler(|kind| match kind {
+            PermissionKind::Microphone | PermissionKind::Camera => PermissionResponse::Deny,
+            _ => PermissionResponse::Default,
+        })
+        .with_bounds(bounds)
+        .with_background_color((18, 18, 18, 255))
+        .with_additional_browser_args(browser_args())
+        .with_initialization_script_for_main_only(include_str!("../ui/spotify-bridge.js"), true)
+        .with_navigation_handler(|url| url.starts_with("https://") || url == "about:blank")
+        .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+        .with_ipc_handler(move |req: Request<String>| {
+            // Sign-in pages load in this view too; only the player may talk to the app.
+            if req.uri().host() != Some(SPOTIFY_HOST) {
+                return;
+            }
+            if let Ok(v) = serde_json::from_str(req.body()) {
+                let _ = proxy.send_event(Msg::Spotify(v));
+            }
+        })
+        .build_as_child(window)
+}
+
 /// Keeps the reasons YouTube gave for refusing something, for finding bugs later.
 fn log(text: &str) {
     use std::io::Write;
@@ -618,6 +649,8 @@ fn run() -> wry::Result<()> {
     let mut local = false; // the UI itself plays a song of osu!, YouTube Music is paused
     let osu_proxy = events.create_proxy();
     let discord_proxy = events.create_proxy();
+    let spotify_proxy = events.create_proxy();
+    let mut spotify: Option<WebView> = None;
     let known = Arc::new(discord::Known::default());
     let handing = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let choosing = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -770,6 +803,12 @@ fn run() -> wry::Result<()> {
                     follow(v, &mini, &mixer, &mut state, &mut queue);
                 }
             }
+            Event::UserEvent(Msg::Spotify(v)) => {
+                // A last word from a page that has just been closed counts for nothing.
+                if spotify.is_some() {
+                    post(ui, &json!({"type": "spotify", "state": v}));
+                }
+            }
             Event::UserEvent(Msg::Discord(how)) => post(ui, &json!({"type": "discord", "how": how})),
             Event::UserEvent(Msg::Osu(found)) => {
                 let Some((songs, folder)) = found else {
@@ -824,6 +863,43 @@ fn run() -> wry::Result<()> {
                         let _ = proxy.send_event(Msg::Osu(Some((songs, folder.map_or(String::new(), |f| f.display().to_string())))));
                     });
                 }
+                "spotify" => match v["do"].as_str().unwrap_or_default() {
+                    "show" => {
+                        let n = |k: &str| v[k].as_f64().unwrap_or(0.0);
+                        let bounds = Rect {
+                            position: LogicalPosition::new(n("x"), n("y")).into(),
+                            size: LogicalSize::new(n("w").max(1.0), n("h").max(1.0)).into(),
+                        };
+                        if let Some(view) = &spotify {
+                            let _ = view.set_bounds(bounds);
+                            let _ = view.set_visible(true);
+                            save_memory(view, false);
+                        } else {
+                            match open_spotify(&window, &mut context, bounds, spotify_proxy.clone()) {
+                                Ok(view) => spotify = Some(view),
+                                Err(e) => log(&format!("spotify: {e}")),
+                            }
+                        }
+                        // Spotify's page does not fit into less than this and would hide its sign-in.
+                        if let Some(view) = &spotify {
+                            let _ = view.zoom((n("w") / 860.0).clamp(0.5, 1.0));
+                        }
+                    }
+                    "hide" => {
+                        if let Some(view) = &spotify {
+                            let _ = view.set_visible(false);
+                            save_memory(view, true);
+                            let _ = ui.focus();
+                        }
+                    }
+                    "cmd" => {
+                        if let Some(view) = &spotify {
+                            post(view, &v["msg"]);
+                        }
+                    }
+                    "off" => spotify = None,
+                    _ => {}
+                },
                 "site" => {
                     let show = v["show"].as_bool().unwrap_or(false);
                     page = match (show, played) {
@@ -957,6 +1033,7 @@ fn run() -> wry::Result<()> {
             None => return,
             Some(Act::Quit) => {
                 mini = None;
+                spotify = None;
                 views = None;
                 *flow = ControlFlow::Exit;
                 return;

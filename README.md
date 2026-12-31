@@ -16,6 +16,13 @@ one file, `veamusic.exe`. Put it anywhere and open it.
 
 ![Search and synced lyrics](docs/screenshots/main.png)
 
+## New in 0.10
+
+- **Spotify.** Settings → Spotify → "Connect Spotify", then sign in on Spotify's own page inside the
+  window. The bar below, mini player, tray, shortcuts, lyrics and the Discord button work with it,
+  and only one player sounds at a time. The equalizer and karaoke do not: Spotify's sound is
+  protected. While its page is open it needs about 300 MB more memory.
+
 ## New in 0.9
 
 - **Songs to a Discord music bot.** Put the channel's link into Settings → Discord, and songs, albums

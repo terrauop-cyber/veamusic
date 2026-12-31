@@ -11,6 +11,7 @@ function toDiscord(text) {
 const trackToDiscord = (id) => toDiscord('play ' + WATCH + id);
 function playingToDiscord() {
   if (state.local) return toast(tx('Песни из osu! боту не отправить: у них нет ссылки'));
+  if (state.spotify) return state.track ? toDiscord('play ' + spotifyLink()) : toast(tx('У этого трека нет ссылки'));
   if (!state.id || state.ad) return toast(tx('Сначала включи трек'));
   trackToDiscord(state.id);
 }
@@ -26,7 +27,7 @@ function botMenu(anchor) {
   const line = (pic, name, act) => h('button', { onclick: () => { closePicker(); act(); } }, h('div', { class: 'art' }, icon(pic)), h('span', {}, name));
   const box = h('div', { class: 'picker', role: 'dialog', 'aria-label': 'Discord' }, h('div', { class: 't' }, 'Discord'),
     h('div', { class: 'plist' }, line('discord', tx('Играющий трек в очередь бота'), playingToDiscord), ...BOT.map(([cmd, pic, name]) => line(pic, name, () => toDiscord(cmd)))));
-  picker = { box, anchor };
+  picker = { box, anchor }; placeSpotify();
   box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closePicker(); anchor.focus(); } });
   document.body.append(box);
   const a = anchor.getBoundingClientRect(), b = box.getBoundingClientRect();

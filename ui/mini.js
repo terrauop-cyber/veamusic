@@ -64,7 +64,7 @@ window.__vea = (m) => {
   if (m.art !== state.art) paintCover(m.art);
   if (hint && m.volume !== state.volume) $('#sub').textContent = tx('Громкость {0}%', Math.round(m.volume));
   state = m; stamp = performance.now();
-  $('#download').disabled = m.ad || !m.id || !!m.local;
+  $('#download').disabled = m.ad || !m.id || !!m.local || !!m.spotify;
   if (document.activeElement !== $('#vol')) paintVolume(m.volume ?? 100);
   const title = m.ad ? tx('Реклама') : m.title || tx('Ничего не играет');
   if (title !== shownTitle) { shownTitle = title; $('#title span').textContent = title; $('#title').title = title; measure(); }

@@ -113,6 +113,7 @@ const local = (() => {
     // songs: what is on the page now; the queue takes at most 500 of them, from the chosen one.
     start(songs, index, mixed) {
       if (!songs[index]) return;
+      spot.stop(true);
       const from = songs.length > 500 ? Math.min(index, songs.length - 500) : 0;
       list = songs.slice(from, from + 500); at = index - from; natural = null;
       if (!on) {
@@ -130,16 +131,13 @@ const local = (() => {
       put(list, next ? at + 1 : list.length);
       tellQueue();
     },
-    stop() {
+    // keep: another player of ours goes on, so YouTube Music stays silent.
+    stop(keep) {
       if (!on) return;
       on = false; turn++; clear(); sound.sleep(); navigator.mediaSession.metadata = null;
+      if (keep) return;
       post({ op: 'local' });
       if (ready) forward({ cmd: 'release' });
-    },
-    // YouTube Music reports in the background. If the user plays something on its own page, it wins.
-    other(m) {
-      if (m.logged !== logged) { logged = m.logged; drawRail(); }
-      if (m.playing && document.body.classList.contains('site')) this.stop();
     },
   };
 })();

@@ -211,3 +211,5 @@ select.pick{background:var(--bg);color:var(--fg);border:1px solid var(--line);bo
 input.dc{width:90px;height:36px;padding:0 12px;border-radius:10px;background:var(--hover);color:var(--fg);border:1px solid transparent;outline:0;user-select:text}input.dc.wide{width:min(330px,45%)}input.dc:focus{border-color:var(--accent)}
 #todiscord[hidden]{display:none}
 .track{gap:1px}.track .icon{width:27px;flex:none}.track .names{flex:0 1 auto;min-width:84px}
+/* Spotify's page covers the middle: messages go above it. */
+body.spot #toast{top:3px;bottom:auto}
