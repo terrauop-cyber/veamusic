@@ -82,10 +82,122 @@
     like: () => { const b = likeButton(); if (b && b.getAttribute('aria-checked') !== 'true') b.click(); },
     hello: () => report(true),
   };
-  window.__vea = ({ cmd, ...args }) => {
-    if (!Object.hasOwn(ops, cmd)) return;
-    ops[cmd](args);
-    setTimeout(report, 150);
+
+  /* ---------- lists for our own pages ---------- */
+  // Read from what the page shows. It is kept very tall while hidden, so lists are complete.
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const all = (box, s) => [...(box?.querySelectorAll(s) || [])];
+  const words = (e) => (e?.innerText || e?.textContent || '').replace(/\s+/g, ' ').trim();
+  const picture = (e) => { const s = e?.querySelector('img')?.src || ''; return s.startsWith('https://') ? s : ''; };
+  const main = () => document.querySelector('main');
+  const signedIn = () => (find('user-widget-link') ? true : find('login-button') ? false : null);
+  function pathOf(uri) {
+    if (/:collection/.test(uri)) return '/collection/tracks';
+    const m = uri.match(/^spotify:(playlist|album|artist):([A-Za-z0-9]{22})/);
+    return m ? `/${m[1]}/${m[2]}` : '';
+  }
+  function rowOf(el) {
+    const link = el.querySelector('a[href*="/track/"]'), id = link?.getAttribute('href').match(/track\/([A-Za-z0-9]{22})/)?.[1];
+    if (!id) return null;
+    return {
+      track: id, index: +el.closest('[aria-rowindex]')?.getAttribute('aria-rowindex') || 0, title: words(link),
+      sub: [...new Set(all(el, 'a[href^="/artist/"]').map(words))].join(', '), art: picture(el),
+      dur: all(el, '[data-encore-id="text"]').map(words).filter((t) => /^\d+(:\d\d)+$/.test(t)).at(-1) || '',
+    };
+  }
+  const rows = () => all(main(), '[data-testid="tracklist-row"]').map(rowOf).filter(Boolean);
+  function shelves() {
+    const out = [], seen = new Set();
+    for (const el of all(main(), '[data-encore-id="card"]')) {
+      const uri = (el.getAttribute('aria-labelledby') || '').match(/spotify:[\w:]+/)?.[0] || '', path = pathOf(uri);
+      if (!path) continue;
+      const box = el.closest('section,[data-testid="component-shelf"]'), title = words(box?.querySelector('h1,h2')) || box?.getAttribute('aria-label') || '';
+      if (seen.has(title + path)) continue;
+      seen.add(title + path);
+      let shelf = out.find((s) => s.title === title);
+      if (!shelf) out.push((shelf = { title, items: [] }));
+      shelf.items.push({ path, title: words(el.querySelector('[data-encore-id="cardTitle"]')), sub: words(el.querySelector('[data-encore-id="cardSubtitle"]')), art: picture(el) });
+    }
+    return out;
+  }
+  function library() {
+    const out = [], seen = new Set();
+    for (const el of all(document.getElementById('Desktop_LeftSidebar_Id'), '[id^="listrow-title-spotify:"]')) {
+      const uri = el.id.slice('listrow-title-'.length), path = pathOf(uri);
+      if (!path || seen.has(path)) continue;
+      seen.add(path);
+      const sub = document.getElementById('listrow-subtitle-' + uri);
+      out.push({ path, title: words(el), sub: words(sub), art: picture(el.closest('[data-encore-id="listRow"],[role="listitem"],[role="row"],li')) });
+    }
+    return out;
+  }
+  const head = () => {
+    const m = main(), title = words(m?.querySelector('h1'));
+    return title && { title, art: picture(m.querySelector('[data-testid="playlist-image"],[data-testid="entity-image"]')?.closest('div')) || m.querySelector('img[data-testid="entity-image"]')?.src || '', play: !!m.querySelector('[data-testid="action-bar-row"] [data-testid="play-button"]') };
   };
-  setInterval(report, 500);
+  const total = () => Math.max(0, ...all(main(), '[role="grid"]').map((g) => +g.getAttribute('aria-rowcount') - 1 || 0));
+  const face = () => words(main()?.querySelector('h1')) + '|' + rows().slice(0, 4).map((r) => r.track) + '|' + all(main(), '[data-encore-id="card"]').slice(0, 4).map((c) => c.getAttribute('aria-labelledby'));
+  const here = () => decodeURIComponent(location.pathname).replace(/^\/intl-[a-z-]+/, '') || '/';
+
+  // Changes the page without reloading it, so the music goes on; then waits until it is filled.
+  async function visit(path) {
+    for (let n = 0; n < 60 && signedIn() === null; n++) await sleep(250);
+    const want = decodeURIComponent(path), before = face(), moved = here() !== want;
+    if (moved) { history.pushState({}, '', path); dispatchEvent(new PopStateEvent('popstate', { state: {} })); }
+    let last = '', calm = 0;
+    const start = performance.now(), after = (ms) => performance.now() - start > ms;
+    while (!after(9000)) {
+      await sleep(80);
+      const now = face(), size = rows().length + all(main(), '[data-encore-id="card"]').length;
+      // The old page stays until the new one is ready.
+      const fresh = !moved || now !== before || after(3000);
+      // Grey stand-ins mean that a part is still on its way.
+      const part = main()?.querySelector('[data-testid*="skeleton"],[aria-busy="true"]') && !after(5000);
+      calm = fresh && !part && size && now + size === last ? calm + 1 : 0; last = now + size;
+      // Long lists grow in portions: with songs still missing, wait until the growth has ended.
+      if (calm >= (rows().length < total() ? 12 : 3)) return;
+    }
+  }
+  const scroller = () => { let e = main()?.querySelector('[data-testid="tracklist-row"]'); while ((e = e?.parentElement)) if (/auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 50) return e; };
+  const asks = {
+    async open({ path }) {
+      await visit(path);
+      const list = rows();
+      return { path, head: head(), rows: list, total: Math.max(total(), list.length), shelves: shelves(), library: path === '/' ? library() : [], logged: signedIn() };
+    },
+    // The rest of a very long list. Works only while the page is awake.
+    async more({ path, from }) {
+      if (here() !== decodeURIComponent(path)) await visit(path);
+      const box = scroller();
+      if (box) box.scrollTop = box.scrollHeight * Math.min(1, from / Math.max(1, total()));
+      for (let n = 0; n < 15; n++) { await sleep(200); if (rows().some((r) => r.index > from + 1)) { await sleep(700); break; } }
+      return { rows: rows() };
+    },
+    async play({ path, track, index }) {
+      if (here() !== decodeURIComponent(path)) await visit(path);
+      const look = () => all(main(), '[data-testid="tracklist-row"]').filter((e) => rowOf(e)?.track === track).sort((a, b) => Math.abs(rowOf(a).index - index) - Math.abs(rowOf(b).index - index))[0];
+      // Just woken, the page first has to grow its list again.
+      let el = null;
+      for (let n = 0; track && n < 10 && !(el = look()); n++) await sleep(100);
+      if (track && !el) {
+        const box = scroller();
+        if (box) box.scrollTop = box.scrollHeight * (index / Math.max(1, total()));
+        for (let n = 0; n < 12 && !(el = look()); n++) await sleep(200);
+      }
+      const button = track ? el?.querySelector('[aria-colindex="1"] button') : main()?.querySelector('[data-testid="action-bar-row"] [data-testid="play-button"]');
+      if (!button) throw new Error('no button');
+      button.click();
+      return true;
+    },
+  };
+  let told;
+  const tell = (force) => { const logged = signedIn(); if (logged !== null && (force || logged !== told)) { told = logged; send({ page: true, logged }); } };
+
+  window.__vea = async ({ cmd, req, ...args }) => {
+    if (cmd === 'hello') tell(true);
+    if (Object.hasOwn(ops, cmd)) { ops[cmd](args); setTimeout(report, 150); return; }
+    if (!Object.hasOwn(asks, cmd)) return;
+    try { send({ reply: req, data: await asks[cmd](args) }); } catch (e) { send({ reply: req, error: String(e.message || e) }); }
+  };
+  setInterval(() => { tell(); report(); }, 500);
 })();

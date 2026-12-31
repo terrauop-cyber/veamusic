@@ -16,6 +16,12 @@ one file, `veamusic.exe`. Put it anywhere and open it.
 
 ![Search and synced lyrics](docs/screenshots/main.png)
 
+## New in 0.11
+
+- **Spotify looks like the rest of VeaMusic.** Library, search, playlists, albums and artists are
+  drawn by VeaMusic; Spotify's own page works out of sight and appears only to sign in, or with the
+  "Spotify page" button. At rest it takes about 200 MB of memory, more for a moment while loading.
+
 ## New in 0.10
 
 - **Spotify.** Settings → Spotify → "Connect Spotify", then sign in on Spotify's own page inside the

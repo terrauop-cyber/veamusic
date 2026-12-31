@@ -213,3 +213,4 @@ input.dc{width:90px;height:36px;padding:0 12px;border-radius:10px;background:var
 .track{gap:1px}.track .icon{width:27px;flex:none}.track .names{flex:0 1 auto;min-width:84px}
 /* Spotify's page covers the middle: messages go above it. */
 body.spot #toast{top:3px;bottom:auto}
+.spot-top{display:flex;align-items:center;justify-content:space-between;gap:12px}

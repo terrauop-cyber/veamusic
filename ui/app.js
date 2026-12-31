@@ -255,7 +255,11 @@ async function show() {
   const view = $('#view'), me = ++visit, r = route;
   view.scrollTop = 0;
   placeSpotify();
-  if (r.spotify) return view.replaceChildren(empty('Spotify', tx('Открываю Spotify…')));
+  if (r.spotify && r.site) return view.replaceChildren(empty('Spotify', tx('Открываю Spotify…')));
+  if (r.spotify) {
+    view.replaceChildren(h('div', { class: 'grid' }, ...Array.from({ length: 10 }, () => h('div', { class: 'load' }))));
+    return spotifyPage(me, r);
+  }
   if (r.osu) return view.replaceChildren(...osuPage(r));
   if (r.eq) return view.replaceChildren(...(spot.on ? [h('p', { class: 's', style: 'white-space:normal' }, tx('Сейчас играет Spotify: его звук защищён, эквалайзер на него не действует'))] : []), ...eqPage());
   if (r.settings) return view.replaceChildren(...settingsPage());
@@ -427,8 +431,8 @@ function hero(d) {
   const x = d.header;
   return h('div', { class: 'hero' }, x.art && h('div', { class: 'art' }, img(x.art, 400)),
     h('div', {}, h('h1', {}, x.title), h('div', { class: 's' }, x.sub), x.desc && h('div', { class: 's desc' }, x.desc),
-      x.play && h('button', { class: 'pill main', onclick: () => play(x.play) }, icon('play'), tx('Слушать')),
-      discordOn() && sharedList(x.play?.playlistId) && h('button', { class: 'pill', title: tx('Закрытый плейлист бот не откроет'), onclick: () => toDiscord('play https://www.youtube.com/playlist?list=' + x.play.playlistId) }, icon('discord'), tx('В Discord'))));
+      (x.play || x.run) && h('button', { class: 'pill main', onclick: () => (x.run ? x.run() : play(x.play)) }, icon('play'), tx('Слушать')),
+      discordOn() && (x.link || sharedList(x.play?.playlistId)) && h('button', { class: 'pill', title: tx('Закрытый плейлист бот не откроет'), onclick: () => toDiscord('play ' + (x.link || 'https://www.youtube.com/playlist?list=' + x.play.playlistId)) }, icon('discord'), tx('В Discord'))));
 }
 function section(s, d) {
   const box = h('section', {});
@@ -463,7 +467,7 @@ function row(i, { ctx, n } = {}) {
   return h('div', { class: `row${i.top ? ' top' : ''}${id && id === state.id ? ' cur' : ''}`, 'data-v': id, tabindex: 0, role: 'button', 'aria-label': i.title, onclick: act, onkeydown: press(act) },
     h('div', { class: 'art' }, n ? String(n) : img(i.art || ctx?.art, i.top ? 200 : 96)),
     h('div', { style: 'min-width:0' }, h('div', { class: 't', title: i.title }, i.title), h('div', { class: 's' }, linked(i))),
-    h('div', { class: 'acts' }, i.run ? osuActs(i) : id && [h('button', { class: 'icon', title: tx('В плейлист'), 'aria-label': tx('В плейлист'), onclick: (e) => { e.stopPropagation(); openPicker(e.currentTarget, { id, title: i.title }); } }, icon('plus')), h('button', { class: 'icon', title: tx('Сыграть следующим'), 'aria-label': tx('Сыграть следующим'), onclick: add(true) }, icon('after')), h('button', { class: 'icon', title: tx('В очередь'), 'aria-label': tx('В очередь'), onclick: add(false) }, icon('add')), discordOn() && discordButton(tx('В Discord'), () => trackToDiscord(id))]),
+    h('div', { class: 'acts' }, i.song ? osuActs(i) : i.run ? spotActs(i) : id && [h('button', { class: 'icon', title: tx('В плейлист'), 'aria-label': tx('В плейлист'), onclick: (e) => { e.stopPropagation(); openPicker(e.currentTarget, { id, title: i.title }); } }, icon('plus')), h('button', { class: 'icon', title: tx('Сыграть следующим'), 'aria-label': tx('Сыграть следующим'), onclick: add(true) }, icon('after')), h('button', { class: 'icon', title: tx('В очередь'), 'aria-label': tx('В очередь'), onclick: add(false) }, icon('add')), discordOn() && discordButton(tx('В Discord'), () => trackToDiscord(id))]),
     h('div', { class: 'd' }, i.dur || ''));
 }
 
@@ -939,11 +943,12 @@ function flyHeli() {
 let typing, picked = -1, asked = 0;
 const q = $('#q'), sug = $('#suggest');
 const search = (t) => {
-  t = t.trim(); if (!t) return; q.value = t; asked++; clearTimeout(typing); sug.hidden = true; go({ search: t });
+  t = t.trim(); if (!t) return; q.value = t; asked++; clearTimeout(typing); sug.hidden = true; go(route?.spotify ? { spotify: true, q: t } : { search: t });
   // These words bring the helicopter every time, in place of the random captions.
   if (prefs.eggs && HELI_WORDS.test(t)) { hideEgg(); flyHeli(); } else if (maybeEgg()) popEgg(); else hideEgg();
 };
 q.addEventListener('input', () => {
+  if (route?.spotify) return void (sug.hidden = true); // the suggestions are YouTube Music's
   clearTimeout(typing); const n = ++asked;
   if (!q.value.trim()) return void (sug.hidden = true);
   typing = setTimeout(async () => {

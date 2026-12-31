@@ -863,43 +863,55 @@ fn run() -> wry::Result<()> {
                         let _ = proxy.send_event(Msg::Osu(Some((songs, folder.map_or(String::new(), |f| f.display().to_string())))));
                     });
                 }
-                "spotify" => match v["do"].as_str().unwrap_or_default() {
-                    "show" => {
-                        let n = |k: &str| v[k].as_f64().unwrap_or(0.0);
-                        let bounds = Rect {
-                            position: LogicalPosition::new(n("x"), n("y")).into(),
-                            size: LogicalSize::new(n("w").max(1.0), n("h").max(1.0)).into(),
-                        };
-                        if let Some(view) = &spotify {
-                            let _ = view.set_bounds(bounds);
-                            let _ = view.set_visible(true);
-                            save_memory(view, false);
-                        } else {
-                            match open_spotify(&window, &mut context, bounds, spotify_proxy.clone()) {
-                                Ok(view) => spotify = Some(view),
-                                Err(e) => log(&format!("spotify: {e}")),
+                "spotify" => {
+                    let n = |k: &str| v[k].as_f64().unwrap_or(0.0);
+                    // Out of sight. Very tall while it works, because the page only fills in as much
+                    // of a list as fits: 1200 by 12000 for the page, but drawn at a quarter of that
+                    // size, which saves most of the memory. Small while it rests.
+                    let aside = |height: f64| Rect {
+                        position: LogicalPosition::new(-20000.0, 0.0).into(),
+                        size: LogicalSize::new(300.0, height).into(),
+                    };
+                    let (bounds, visible, zoom) = match v["do"].as_str().unwrap_or_default() {
+                        "show" => (
+                            Rect {
+                                position: LogicalPosition::new(n("x"), n("y")).into(),
+                                size: LogicalSize::new(n("w").max(1.0), n("h").max(1.0)).into(),
+                            },
+                            true,
+                            // It does not fit into less than this and would hide its sign-in.
+                            (n("w") / 860.0).clamp(0.5, 1.0),
+                        ),
+                        "wake" => (aside(3000.0), true, 0.25),
+                        "sleep" => (aside(200.0), false, 0.25),
+                        "cmd" => {
+                            if let Some(view) = &spotify {
+                                post(view, &v["msg"]);
                             }
+                            return;
                         }
-                        // Spotify's page does not fit into less than this and would hide its sign-in.
-                        if let Some(view) = &spotify {
-                            let _ = view.zoom((n("w") / 860.0).clamp(0.5, 1.0));
+                        "off" => {
+                            spotify = None;
+                            return;
                         }
-                    }
-                    "hide" => {
-                        if let Some(view) = &spotify {
-                            let _ = view.set_visible(false);
-                            save_memory(view, true);
-                            let _ = ui.focus();
-                        }
-                    }
-                    "cmd" => {
-                        if let Some(view) = &spotify {
-                            post(view, &v["msg"]);
+                        _ => return,
+                    };
+                    if spotify.is_none() && visible {
+                        match open_spotify(&window, &mut context, bounds, spotify_proxy.clone()) {
+                            Ok(view) => spotify = Some(view),
+                            Err(e) => log(&format!("spotify: {e}")),
                         }
                     }
-                    "off" => spotify = None,
-                    _ => {}
-                },
+                    if let Some(view) = &spotify {
+                        let _ = view.set_bounds(bounds);
+                        let _ = view.zoom(zoom);
+                        let _ = view.set_visible(visible);
+                        save_memory(view, !visible);
+                    }
+                    if v["focus"] == true {
+                        let _ = ui.focus();
+                    }
+                }
                 "site" => {
                     let show = v["show"].as_bool().unwrap_or(false);
                     page = match (show, played) {
