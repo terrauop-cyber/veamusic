@@ -208,3 +208,6 @@ select.pick{background:var(--bg);color:var(--fg);border:1px solid var(--line);bo
 .osu-bar .find{flex:1 1 180px;max-width:340px;cursor:text}
 .osu-bar input{height:38px;padding:0 14px;border-radius:10px;background:var(--hover);color:var(--fg);border:1px solid transparent;outline:0;user-select:text}.osu-bar input:focus{border-color:var(--accent)}
 .art img:not([src]){visibility:hidden}
+input.dc{width:90px;height:36px;padding:0 12px;border-radius:10px;background:var(--hover);color:var(--fg);border:1px solid transparent;outline:0;user-select:text}input.dc.wide{width:min(330px,45%)}input.dc:focus{border-color:var(--accent)}
+#todiscord[hidden]{display:none}
+.track{gap:1px}.track .icon{width:27px;flex:none}.track .names{flex:0 1 auto;min-width:84px}

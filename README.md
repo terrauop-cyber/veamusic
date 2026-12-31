@@ -16,6 +16,13 @@ one file, `veamusic.exe`. Put it anywhere and open it.
 
 ![Search and synced lyrics](docs/screenshots/main.png)
 
+## New in 0.9
+
+- **Songs to a Discord music bot.** Put the channel's link into Settings → Discord, and songs, albums
+  and playlists get a Discord button. It opens the channel in your Discord and pastes
+  `m!play <link>`; you press Enter. Right-click the button in the player bar for skip, pause, resume
+  and queue. The prefix can be changed, and shortcuts can be set on the Keys page.
+
 ## New in 0.8
 
 - **Music from osu!.** Settings → osu! → "Songs from osu!". Every song of the installed game gets its

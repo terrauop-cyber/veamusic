@@ -45,6 +45,7 @@ const ICONS = {
   keys: '<rect x="3.500" y="6.500" width="17" height="11" rx="2.500"/><path d="M7 10h.01M10.300 10h.01M13.700 10h.01M17 10h.01M8.500 14h7"/>',
   sliders: '<path d="M6 4v7M6 15v5M12 4v3M12 11v9M18 4v9M18 17v3M4 13h4M10 9h4M16 15h4"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3.500v2.700M12 17.800v2.700M3.500 12h2.700M17.800 12h2.700M6 6l1.900 1.900M16.100 16.100L18 18M18 6l-1.900 1.900M7.900 16.100L6 18"/>',
+  discord: '<path d="M7.500 6.500C10.300 5.300 13.700 5.300 16.500 6.500c2 3 3 6.500 2.800 10.200-1.400 1-2.700 1.600-4 1.900l-1-1.900c-1.500.4-3.100.4-4.600 0l-1 1.900c-1.300-.3-2.600-.9-4-1.900C4.500 13 5.500 9.500 7.500 6.500z"/><circle class="f" cx="9.300" cy="12.500" r="1.200"/><circle class="f" cx="14.700" cy="12.500" r="1.200"/>',
   osu: '<circle cx="12" cy="12" r="8.500"/><circle class="f" cx="12" cy="12" r="3.500"/>',
   download: '<path d="M12 4v11M7 10.500l5 5 5-5M5 20h14"/>',
   picture: '<rect x="3.500" y="5" width="17" height="14" rx="2.500"/><circle cx="9" cy="10" r="1.600"/><path d="M5 17l5-4.500 3.500 3 3-2.500 3.500 3"/>',
@@ -423,7 +424,8 @@ function hero(d) {
   const x = d.header;
   return h('div', { class: 'hero' }, x.art && h('div', { class: 'art' }, img(x.art, 400)),
     h('div', {}, h('h1', {}, x.title), h('div', { class: 's' }, x.sub), x.desc && h('div', { class: 's desc' }, x.desc),
-      x.play && h('button', { class: 'pill main', onclick: () => play(x.play) }, icon('play'), tx('Слушать'))));
+      x.play && h('button', { class: 'pill main', onclick: () => play(x.play) }, icon('play'), tx('Слушать')),
+      discordOn() && sharedList(x.play?.playlistId) && h('button', { class: 'pill', title: tx('Закрытый плейлист бот не откроет'), onclick: () => toDiscord('play https://www.youtube.com/playlist?list=' + x.play.playlistId) }, icon('discord'), tx('В Discord'))));
 }
 function section(s, d) {
   const box = h('section', {});
@@ -458,7 +460,7 @@ function row(i, { ctx, n } = {}) {
   return h('div', { class: `row${i.top ? ' top' : ''}${id && id === state.id ? ' cur' : ''}`, 'data-v': id, tabindex: 0, role: 'button', 'aria-label': i.title, onclick: act, onkeydown: press(act) },
     h('div', { class: 'art' }, n ? String(n) : img(i.art || ctx?.art, i.top ? 200 : 96)),
     h('div', { style: 'min-width:0' }, h('div', { class: 't', title: i.title }, i.title), h('div', { class: 's' }, linked(i))),
-    h('div', { class: 'acts' }, i.run ? osuActs(i) : id && [h('button', { class: 'icon', title: tx('В плейлист'), 'aria-label': tx('В плейлист'), onclick: (e) => { e.stopPropagation(); openPicker(e.currentTarget, { id, title: i.title }); } }, icon('plus')), h('button', { class: 'icon', title: tx('Сыграть следующим'), 'aria-label': tx('Сыграть следующим'), onclick: add(true) }, icon('after')), h('button', { class: 'icon', title: tx('В очередь'), 'aria-label': tx('В очередь'), onclick: add(false) }, icon('add'))]),
+    h('div', { class: 'acts' }, i.run ? osuActs(i) : id && [h('button', { class: 'icon', title: tx('В плейлист'), 'aria-label': tx('В плейлист'), onclick: (e) => { e.stopPropagation(); openPicker(e.currentTarget, { id, title: i.title }); } }, icon('plus')), h('button', { class: 'icon', title: tx('Сыграть следующим'), 'aria-label': tx('Сыграть следующим'), onclick: add(true) }, icon('after')), h('button', { class: 'icon', title: tx('В очередь'), 'aria-label': tx('В очередь'), onclick: add(false) }, icon('add')), discordOn() && discordButton(tx('В Discord'), () => trackToDiscord(id))]),
     h('div', { class: 'd' }, i.dur || ''));
 }
 
@@ -689,6 +691,7 @@ function settingsPage() {
     h('label', { class: 'opt' }, h('span', {}, tx('Какую ссылку копировать'), h('small', {}, tx('Кнопка под обложкой и горячая клавиша'))), h('select', { class: 'pick', 'aria-label': tx('Какую ссылку копировать'), onchange: (e) => { prefs.linkType = e.target.value; save(); } }, Object.entries(LINKS).map(([k, [name]]) => h('option', { value: k, selected: (prefs.linkType || 'discord') === k }, name)))),
     snowOption(),
     ...osuSettings(),
+    ...discordSettings(),
     h('h2', {}, tx('Трей')),
     opt('closeToTray', tx('Крестик прячет в трей'), tx('Музыка играет дальше. Выйти совсем: правый клик по значку в трее, «Выйти»')),
     opt('minToTray', tx('Сворачивать тоже в трей'), tx('Кнопка «Свернуть» убирает окно с панели задач')),
@@ -794,6 +797,7 @@ const ACTIONS = [
   ['volup', tx('Громче'), 'Ctrl+Alt+ArrowUp'], ['voldown', tx('Тише'), 'Ctrl+Alt+ArrowDown'], ['mute', tx('Выключить звук'), 'Ctrl+Alt+Digit0'],
   ['seekfwd', tx('Вперёд на 10 секунд'), 'Ctrl+Alt+Period'], ['seekback', tx('Назад на 10 секунд'), 'Ctrl+Alt+Comma'],
   ['like', tx('Нравится'), 'Ctrl+Alt+KeyL'], ['share', tx('Скопировать ссылку'), 'Ctrl+Alt+KeyD'],
+  ['discord', tx('Играющий трек в очередь бота'), ''], ...BOT.map(([cmd, , name]) => ['bot-' + cmd, name, '']),
   ['shuffle', tx('Перемешать'), ''], ['repeat', tx('Повтор'), ''], ['window', tx('Показать или свернуть окно'), 'Ctrl+Alt+KeyY'], ['mini', tx('Мини-плеер'), 'Ctrl+Alt+KeyI'],
 ];
 let taken = [], recording = null;
@@ -807,6 +811,7 @@ let loud = 60;
 const DO = {
   play: () => $('#play').click(), next: () => send('next'), prev: () => send('prev'), shuffle: () => send('shuffle'), repeat: () => send('repeat'),
   like: () => $('#like').click(), share: () => $('#share').click(),
+  discord: playingToDiscord, ...Object.fromEntries(BOT.map(([cmd]) => ['bot-' + cmd, () => toDiscord(cmd)])),
   volup: () => setVolume(+$('#vol').value + 5), voldown: () => setVolume(+$('#vol').value - 5),
   mute: () => { const v = +$('#vol').value; if (v) loud = v; setVolume(v ? 0 : loud); },
   seekfwd: () => seekBy(10), seekback: () => seekBy(-10),
@@ -984,6 +989,7 @@ function onState(s) {
     document.querySelectorAll('.row[data-v]').forEach((r) => r.classList.toggle('cur', r.dataset.v === s.id));
     if (tab === 'lyrics') side();
   }
+  paintDiscord();
   paintStage();
   tick();
 }
@@ -1706,6 +1712,7 @@ window.__vea = (m) => {
   else if (m.type === 'jump') send('jump', { index: m.index });
   else if (m.type === 'position') local.tell();
   else if (m.type === 'osu') onOsu(m);
+  else if (m.type === 'discord') onDiscord(m.how);
   else if (m.type === 'volume') setVolume(+m.to || 0);
   else if (m.type === 'nodownload') toast(tx('Сейчас нечего скачивать'));
   else if (m.type === 'copied') toast(m.ok ? copiedText : tx('Не удалось скопировать'));
@@ -1733,6 +1740,9 @@ for (const id of ['shuffle', 'prev', 'next', 'repeat', 'like']) $('#' + id).oncl
 $('#play').onclick = () => (state.id ? send('toggle') : toast(tx('Сначала выбери трек')));
 $('#expand').onclick = () => stage(!staged);
 $('#addto').onclick = (e) => state.id && !state.local && openPicker(e.currentTarget, { id: state.id, title: state.title });
+setIcon($('#todiscord'), 'discord'); paintDiscord();
+$('#todiscord').onclick = playingToDiscord;
+$('#todiscord').addEventListener('contextmenu', (e) => botMenu(e.currentTarget));
 setIcon($('#download'), 'download');
 $('#download').onclick = () => post({ op: 'download' });
 $('#share').onclick = () => state.local || shareLink();

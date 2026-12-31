@@ -3,6 +3,7 @@
 //! hidden one that does the actual playback. Rust owns the window, passes messages
 //! between the two and follows Vealo's theme.
 mod cover;
+mod discord;
 mod download;
 mod locale;
 mod engine;
@@ -79,6 +80,8 @@ enum Msg {
     Mini(Value),
     /// Songs of osu! and the folder the user chose; None when a search begins.
     Osu(Option<(Vec<osu::Song>, String)>),
+    /// How handing a command to Discord went.
+    Discord(&'static str),
     /// A tray menu item, or "show" for a click and for a second start.
     Tray(String),
 }
@@ -148,6 +151,7 @@ fn asset(path: &str, pictures: &Mutex<Pictures>) -> Response<Cow<'static, [u8]>>
         "/i18n.js" => ("text/javascript; charset=utf-8", include_bytes!("../ui/i18n.js").into()),
         "/extras.js" => ("text/javascript; charset=utf-8", include_bytes!("../ui/extras.js").into()),
         "/sound.js" => ("text/javascript; charset=utf-8", include_bytes!("../ui/sound.js").into()),
+        "/discord.js" => ("text/javascript; charset=utf-8", include_bytes!("../ui/discord.js").into()),
         "/osu.js" => ("text/javascript; charset=utf-8", include_bytes!("../ui/osu.js").into()),
         "/app.js" => ("text/javascript; charset=utf-8", include_bytes!("../ui/app.js").into()),
         "/mini" => ("text/html; charset=utf-8", include_bytes!("../ui/mini.html").into()),
@@ -613,6 +617,8 @@ fn run() -> wry::Result<()> {
     let mut look = Value::Null;
     let mut local = false; // the UI itself plays a song of osu!, YouTube Music is paused
     let osu_proxy = events.create_proxy();
+    let discord_proxy = events.create_proxy();
+    let handing = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let choosing = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let mixer = mixer::start();
 
@@ -763,6 +769,7 @@ fn run() -> wry::Result<()> {
                     follow(v, &mini, &mixer, &mut state, &mut queue);
                 }
             }
+            Event::UserEvent(Msg::Discord(how)) => post(ui, &json!({"type": "discord", "how": how})),
             Event::UserEvent(Msg::Osu(found)) => {
                 let Some((songs, folder)) = found else {
                     post(ui, &json!({"type": "osu", "busy": true}));
@@ -849,6 +856,30 @@ fn run() -> wry::Result<()> {
                 "copy" => {
                     let ok = hotkeys::copy(v["text"].as_str().unwrap_or_default());
                     post(ui, &json!({"type": "copied", "ok": ok}));
+                }
+                "discord" => {
+                    use std::sync::atomic::Ordering::SeqCst;
+                    let Some(address) = discord::address(v["link"].as_str().unwrap_or_default()) else {
+                        post(ui, &json!({"type": "discord", "how": "link"}));
+                        return;
+                    };
+                    // One at a time: a second press must not paste the same thing twice.
+                    if handing.swap(true, SeqCst) {
+                        return;
+                    }
+                    let copied = hotkeys::copy(&discord::line(v["text"].as_str().unwrap_or_default()));
+                    discord::let_forward();
+                    if !copied || !download::open(&address) {
+                        handing.store(false, SeqCst);
+                        post(ui, &json!({"type": "discord", "how": if copied { "noapp" } else { "failed" }}));
+                        return;
+                    }
+                    let (proxy, handing) = (discord_proxy.clone(), handing.clone());
+                    std::thread::spawn(move || {
+                        let how = if discord::deliver() { "pasted" } else { "copied" };
+                        handing.store(false, SeqCst);
+                        let _ = proxy.send_event(Msg::Discord(how));
+                    });
                 }
                 "download" => download_current(&state, ui),
                 "cover" => {
