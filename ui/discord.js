@@ -1,12 +1,12 @@
 'use strict';
 /* ---------- commands for a music bot in Discord ---------- */
-// The app opens the channel and pastes the command; the user presses Enter.
+// The app opens the channel, pastes the command and, unless switched off, sends it.
 const DISCORD_LINK = /^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/channels\/(?:@me|\d{15,21})\/\d{15,21}(?:[/?#].*)?$/;
 const discordOn = () => DISCORD_LINK.test(prefs.discord || '');
 const botPrefix = () => prefs.botPrefix ?? 'm!';
 function toDiscord(text) {
   if (!discordOn()) { toast(tx('Сначала укажи канал Discord в настройках')); return go({ settings: true }); }
-  post({ op: 'discord', link: prefs.discord, text: botPrefix() + text });
+  post({ op: 'discord', link: prefs.discord, text: botPrefix() + text, send: prefs.botSend !== false });
 }
 const trackToDiscord = (id) => toDiscord('play ' + WATCH + id);
 function playingToDiscord() {
@@ -45,9 +45,10 @@ function discordSettings() {
   say();
   return [h('h2', {}, 'Discord'),
     h('label', { class: 'opt' }, h('span', {}, tx('Канал с музыкальным ботом'), note), field('discord', prefs.discord || '', tx('Канал с музыкальным ботом'), true)),
-    h('label', { class: 'opt' }, h('span', {}, tx('Префикс команд бота'), h('small', {}, tx('Клиент откроет канал и вставит команду, например {0}play и ссылку. Enter нажимаешь ты', botPrefix()))), field('botPrefix', botPrefix(), tx('Префикс команд бота')))];
+    h('label', { class: 'opt' }, h('span', {}, tx('Префикс команд бота'), h('small', {}, tx('Например, {0}play и ссылка на трек', botPrefix()))), field('botPrefix', botPrefix(), tx('Префикс команд бота'))),
+    h('label', { class: 'opt' }, h('span', {}, tx('Отправлять сразу'), h('small', {}, tx('Сообщение уйдёт от твоего имени. Discord не любит автоматическую отправку, поэтому не жми часто. Если выключить, Enter нажимаешь ты'))), h('input', { type: 'checkbox', checked: prefs.botSend !== false, onchange: (e) => { prefs.botSend = e.target.checked; save(); } }))];
 }
 function onDiscord(how) {
-  toast({ pasted: tx('Команда вставлена, нажми Enter в Discord'), copied: tx('Discord не открылся вовремя. Команда скопирована: вставь её через Ctrl+V'),
+  toast({ sent: tx('Отправлено боту в Discord'), pasted: tx('Команда вставлена, нажми Enter в Discord'), copied: tx('Discord не открылся вовремя. Команда скопирована: вставь её через Ctrl+V'),
     noapp: tx('Приложение Discord не найдено. Команда скопирована'), link: tx('Это не похоже на ссылку на канал') }[how] || tx('Не удалось скопировать'));
 }

@@ -618,6 +618,7 @@ fn run() -> wry::Result<()> {
     let mut local = false; // the UI itself plays a song of osu!, YouTube Music is paused
     let osu_proxy = events.create_proxy();
     let discord_proxy = events.create_proxy();
+    let known = Arc::new(discord::Known::default());
     let handing = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let choosing = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let mixer = mixer::start();
@@ -867,16 +868,17 @@ fn run() -> wry::Result<()> {
                     if handing.swap(true, SeqCst) {
                         return;
                     }
-                    let copied = hotkeys::copy(&discord::line(v["text"].as_str().unwrap_or_default()));
-                    discord::let_forward();
-                    if !copied || !download::open(&address) {
+                    if !hotkeys::copy(&discord::line(v["text"].as_str().unwrap_or_default())) {
                         handing.store(false, SeqCst);
-                        post(ui, &json!({"type": "discord", "how": if copied { "noapp" } else { "failed" }}));
+                        post(ui, &json!({"type": "discord", "how": "failed"}));
                         return;
                     }
-                    let (proxy, handing) = (discord_proxy.clone(), handing.clone());
+                    let (proxy, handing, known) = (discord_proxy.clone(), handing.clone(), known.clone());
+                    let send = v["send"] == true;
                     std::thread::spawn(move || {
-                        let how = if discord::deliver() { "pasted" } else { "copied" };
+                        let how = discord::deliver(&address, send, &known, download::open);
+                        // Discord may still be reading the clipboard: the next command must wait.
+                        std::thread::sleep(std::time::Duration::from_millis(700));
                         handing.store(false, SeqCst);
                         let _ = proxy.send_event(Msg::Discord(how));
                     });

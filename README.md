@@ -19,8 +19,9 @@ one file, `veamusic.exe`. Put it anywhere and open it.
 ## New in 0.9
 
 - **Songs to a Discord music bot.** Put the channel's link into Settings → Discord, and songs, albums
-  and playlists get a Discord button. It opens the channel in your Discord and pastes
-  `m!play <link>`; you press Enter. Right-click the button in the player bar for skip, pause, resume
+  and playlists get a Discord button. It opens the channel in your Discord and sends
+  `m!play <link>` in your name. "Send right away" can be switched off: then you press Enter
+  yourself. Discord dislikes automatic sending, so do not press it too often. Right-click the button in the player bar for skip, pause, resume
   and queue. The prefix can be changed, and shortcuts can be set on the Keys page.
 
 ## New in 0.8
