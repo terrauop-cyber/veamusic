@@ -16,6 +16,7 @@ function h(tag, props = {}, ...kids) {
   return e;
 }
 const ICONS = {
+  pencil: '<path d="M4.500 19.500l1-4L16 5a2.100 2.100 0 0 1 3 3L8.500 18.500zM14 7l3 3"/>',
   home: '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
   library: '<path d="M5 5v14M9.5 5v14M14 5.5l4.5 13"/>',
   heart: '<path d="M12 20s-7.5-4.6-7.5-10A4.2 4.2 0 0 1 12 7.4 4.2 4.2 0 0 1 19.500 10C19.500 15.400 12 20 12 20z"/>',
@@ -73,7 +74,8 @@ const forward = (msg) => post({ op: 'player', msg });
 const forPlayer = (msg) => { if (source()?.takes(msg.cmd)) { source().run(msg.cmd, msg); if (msg.cmd !== 'volume' || !ready) return; } forward(msg); };
 function send(cmd, args = {}) { ready || source()?.takes(cmd) ? forPlayer({ cmd, ...args }) : toast(tx('YouTube Music ещё загружается')); }
 // Requests that only read may be sent again; repeating a write could add a track twice.
-const READS = ['tracks', 'browse', 'more', 'search', 'videos', 'suggest', 'lyrics', 'playlists', 'description'];
+const SLOW = ['entries', 'tracks', 'arrange'];
+const READS = ['browse', 'more', 'search', 'videos', 'suggest', 'lyrics', 'playlists', 'description'];
 function ask(cmd, args = {}) {
   return new Promise((ok, fail) => {
     const req = ++seq;
@@ -84,7 +86,7 @@ function ask(cmd, args = {}) {
       post();
       // Around startup the page can lose a request without a word.
       if (again) for (const s of [4000, 10000]) setTimeout(again, s);
-      setTimeout(() => { if (waiting.delete(req)) fail(new Error(tx('YouTube Music не ответил'))); }, 20000);
+      setTimeout(() => { if (waiting.delete(req)) fail(new Error(tx('YouTube Music не ответил'))); }, SLOW.includes(cmd) ? 120000 : 20000);
     };
     ready ? go() : backlog.push(go);
   });
@@ -319,10 +321,11 @@ function pager(view, list, data, r) {
   let more = data.more, busy = false;
   view.append(mark);
   const eye = new IntersectionObserver(async ([e]) => {
-    if (!e.isIntersecting || busy) return;
+    if (!e.isIntersecting || busy || data.sorted) return;
     busy = true; eye.unobserve(mark);
     try {
       const d = isVideoSearch(r) ? await moreVideos(r, more) : await ask('more', { token: more, search: r.search != null });
+      if (data.sorted) return; // the list has been rebuilt in another order meanwhile
       const tail = [...list.querySelectorAll('.list')].at(-1);
       for (const s of d.sections) {
         if (!s.title && tail && s.items[0].row) tail.append(...s.items.map((i, n) => row(i, { ctx: data.header, n: data.numbered && tail.children.length + n + 1 })));
@@ -1080,19 +1083,98 @@ function playlistPlace(e) {
 async function reorder({ holder, rows, before }, el) {
   if (before === el || rows[rows.indexOf(el) + 1] === before) return;
   const { id } = holder.playlist, set = el.dataset.set;
+  if (holder.playlist.unsaved) {
+    if (before) before.before(el); else rows.at(-1).after(el);
+    return holder.playlist.unsaved();
+  }
+  let was = null;
+  const next = before?.dataset.set;
+  try { was = await orderNow(id); } catch (x) { return toast(x.message); }
   if (before) before.before(el); else rows.at(-1).after(el);
-  try { await ask('reorder', { playlistId: id, set, before: before?.dataset.set }); toast(tx('Порядок сохранён')); }
+  try { await ask('reorder', { playlistId: id, set, before: next }); became(id, was); toast(tx('Порядок сохранён')); }
   catch (x) { toast(x.message); show(); }
 }
 /* ---------- editing one of the account's own playlists ---------- */
+const secondsOf = (d) => String(d || '').split(':').reduce((t, x) => t * 60 + +x, 0);
+const byText = (f) => (a, b) => f(a).localeCompare(f(b), undefined, { numeric: true, sensitivity: 'base' });
+const SORTS = {
+  title: [tx('По названию'), byText((i) => i.title)], artist: [tx('По исполнителю'), byText((i) => i.sub || '')],
+  short: [tx('Сначала короткие'), (a, b) => secondsOf(a.dur) - secondsOf(b.dur)], long: [tx('Сначала длинные'), (a, b) => secondsOf(b.dur) - secondsOf(a.dur)],
+  reverse: [tx('В обратном порядке'), null],
+};
+// YouTube tells neither when a track was added nor whether the order was changed by hand. New
+// tracks go to the end, so an untouched playlist is in the order of adding. Before the first
+// change made here that order is put aside, and from then on the playlist's order is "own".
+async function orderNow(id) {
+  if (prefs.own?.[id]) return null;
+  return (await ask('entries', { playlistId: id })).map((i) => i.set);
+}
+function became(id, was) {
+  if (!was) return;
+  (prefs.own ??= {})[id] = was; save();
+  const pick = $('.edit-top select');
+  if (pick) { pick.querySelector('[value=own]').hidden = false; pick.value = 'own'; }
+  // (a failed save leaves the screen as it is, so "save" can be pressed again)
+}
+// Shows the whole playlist in another order. The account changes only on "save".
+function sorter(holder) {
+  const { id, data } = holder.playlist;
+  let sure = false;
+  const pick = h('select', { class: 'pick', 'aria-label': tx('Сортировка') },
+    h('option', { value: '' }, tx('По дате добавления')), h('option', { value: 'own', hidden: !prefs.own?.[id] }, tx('Своя')),
+    Object.entries(SORTS).map(([k, [name]]) => h('option', { value: k }, name)));
+  const keep = h('button', { class: 'pill', hidden: true }, tx('Сохранить порядок'));
+  // What the account holds now.
+  const current = () => (prefs.own?.[id] ? 'own' : '');
+  let was = current();
+  pick.value = was;
+  const calm = () => { sure = false; keep.textContent = tx('Сохранить порядок'); };
+  pick.onchange = async () => {
+    const key = pick.value;
+    pick.disabled = true; calm();
+    try {
+      const all = await ask('entries', { playlistId: id });
+      let shown = all;
+      if (!key && prefs.own?.[id]) {
+        // The order of adding, as put aside; what has been added since goes after it.
+        const at = new Map(prefs.own[id].map((set, n) => [set, n]));
+        shown = [...all].sort((a, b) => (at.get(a.set) ?? at.size) - (at.get(b.set) ?? at.size));
+      } else if (key === 'reverse') shown = [...all].reverse();
+      else if (SORTS[key]) shown = [...all].sort(SORTS[key][1]);
+      data.sorted = true; data.more = null;
+      holder.replaceChildren(h('div', { class: 'list' }, shown.map((i) => row(i, { ctx: data.header }))));
+      keep.hidden = key === current();
+      // Dragging in such a view makes an order of its own, still to be saved.
+      holder.playlist.unsaved = keep.hidden ? null : () => { pick.querySelector('[value=own]').hidden = false; pick.value = 'own'; calm(); };
+      holder.playlist.redrawn?.();
+    } catch (e) { toast(e.message); pick.value = current(); keep.hidden = true; }
+    pick.disabled = false;
+  };
+  keep.onclick = async () => {
+    if (!sure) { sure = true; keep.textContent = tx('Точно сохранить?'); return; }
+    const key = pick.value;
+    pick.disabled = keep.disabled = true;
+    try {
+      // The old order is put aside first: a long playlist is sent in parts, and one may fail.
+      if (key) became(id, await orderNow(id));
+      // What is on screen: tracks may have been removed or dragged since the sorting.
+      await ask('arrange', { playlistId: id, sets: [...holder.querySelectorAll('.row[data-set]')].map((r) => r.dataset.set) });
+      if (!key) { delete prefs.own?.[id]; save(); }
+      holder.playlist.unsaved = null;
+      toast(tx('Порядок сохранён')); show();
+    } catch (e) { toast(e.message); post({ op: 'log', text: `${new Date().toISOString()} playlist sort: ${e.message}` }); pick.disabled = keep.disabled = false; calm(); }
+  };
+  return [pick, keep];
+}
 function playlistEditor(holder) {
   const { id } = holder.playlist, rows = () => [...holder.querySelectorAll('.row[data-set]')];
   const picked = () => rows().filter((r) => r.classList.contains('picked'));
   let sure = false, busy = false;
   const count = h('span', { class: 's' }), all = h('button', { class: 'pill' }, tx('Выбрать показанные'));
   const move = h('button', { class: 'pill' }, tx('Перенести')), del = h('button', { class: 'pill' });
-  const toggle = h('button', { class: 'pill' }, tx('Изменить'));
-  const tools = h('span', { class: 'edit-tools', hidden: true }, count, all, move, del);
+  const toggle = h('button', { class: 'icon', title: tx('Изменить'), 'aria-label': tx('Изменить'), 'aria-pressed': 'false' }, icon('pencil'));
+  const tools = h('div', { class: 'edit-tools', hidden: true },
+    h('p', { class: 's' }, tx('Щелчком выбери треки, чтобы перенести или удалить их. Порядок меняется перетаскиванием')), count, all, move, del);
   const draw = () => {
     const n = picked().length;
     count.textContent = tx('Выбрано: {0}', n);
@@ -1119,7 +1201,7 @@ function playlistEditor(holder) {
     const on = !holder.classList.contains('editing');
     holder.classList.toggle('editing', on);
     rows().forEach((r) => r.classList.remove('picked'));
-    tools.hidden = !on; toggle.textContent = on ? tx('Готово') : tx('Изменить'); sure = false; draw();
+    tools.hidden = !on; toggle.setAttribute('aria-pressed', String(on)); sure = false; draw();
   };
   all.onclick = () => { const every = picked().length < rows().length; rows().forEach((r) => r.classList.toggle('picked', every)); sure = false; draw(); };
   del.onclick = () => {
@@ -1152,7 +1234,8 @@ function playlistEditor(holder) {
     if (!busy) { row.classList.toggle('picked'); sure = false; draw(); }
   };
   holder.addEventListener('click', choose, true); holder.addEventListener('keydown', choose, true);
-  return h('div', { class: 'edit-bar' }, toggle, tools, h('p', { class: 's' }, tx('Порядок треков можно менять мышью, он сохранится в плейлисте')));
+  holder.playlist.redrawn = () => { sure = false; draw(); };
+  return h('div', { class: 'edit-bar' }, h('div', { class: 'edit-top' }, toggle, sorter(holder)), tools);
 }
 const overQueue = (e) => drag && tab === 'queue' && $('#side').contains(e.target);
 document.addEventListener('dragover', (e) => {

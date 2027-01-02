@@ -354,14 +354,21 @@
       return true;
     },
     // What a playlist holds, all pages. Only its own entries carry `set`: suggestions do not.
-    async tracks({ playlistId }) {
-      const ids = [];
+    async entries({ playlistId }) {
+      const out = [];
       let page = parse(await fetchApi('/browse', { browseId: 'VL' + playlistId }));
       for (let n = 0; page && n < 60; n++) {
-        ids.push(...page.sections.flatMap((s) => s.items).filter((i) => i.set && i.play?.videoId).map((i) => i.play.videoId));
+        out.push(...page.sections.flatMap((s) => s.items).filter((i) => i.set && i.play?.videoId));
         page = page.more ? parse(await fetchApi('/browse', { continuation: page.more })) : null;
       }
-      return ids;
+      return out;
+    },
+    async tracks({ playlistId }) { return (await ops.entries({ playlistId })).map((i) => i.play.videoId); },
+    // A whole new order, saved in the account: from the end, each entry goes before the next one.
+    async arrange({ playlistId, sets }) {
+      const actions = sets.slice(0, -1).map((set, n) => ({ action: 'ACTION_MOVE_VIDEO_BEFORE', setVideoId: set, movedSetVideoIdSuccessor: sets[n + 1] })).reverse();
+      for (let n = 0; n < actions.length; n += 100) await editList(playlistId, actions.slice(n, n + 100));
+      return true;
     },
     // Several at once, for the edit mode of a playlist. The caller leaves out what is already
     // there: YouTube refuses the whole request over one duplicate.

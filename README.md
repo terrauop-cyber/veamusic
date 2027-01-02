@@ -16,6 +16,11 @@ one file, `veamusic.exe`. Put it anywhere and open it.
 
 ![Search and synced lyrics](docs/screenshots/main.png)
 
+## New in 0.12.1
+
+- **Sorting a playlist:** date added, your own, by title, artist or length, reversed. "Save this order" writes it to your account.
+- The edit button is now a small pencil; no more glow around it.
+
 ## New in 0.12
 
 - **Edit a playlist.** The button inside your own playlist lets you pick several tracks, delete them or move them to another or a new playlist.
