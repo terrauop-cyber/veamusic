@@ -214,3 +214,11 @@ input.dc{width:90px;height:36px;padding:0 12px;border-radius:10px;background:var
 /* Spotify's page covers the middle: messages go above it. */
 body.spot #toast{top:3px;bottom:auto}
 .spot-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+/* queue arranged by dragging */
+.row.drop-before{box-shadow:0 -2px 0 var(--accent)}.row.drop-after{box-shadow:0 2px 0 var(--accent)}
+#side .row .drop-x{display:none;width:26px;height:26px;margin-left:4px;vertical-align:middle}#side .row:hover .drop-x{display:inline-grid;place-items:center}#side .drop-x svg{width:14px}
+/* editing a playlist */
+.edit-bar{position:sticky;top:0;z-index:3;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 0;background:var(--panel);backdrop-filter:blur(18px)}
+.edit-bar .pill{margin:0}.edit-bar p{width:100%;margin:0;white-space:normal}.edit-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.edit-tools[hidden]{display:none}
+.editing .row[data-set]{position:relative;padding-left:38px}.editing .row[data-set]::before{content:"";position:absolute;left:10px;top:50%;width:16px;height:16px;margin-top:-9px;border:1.5px solid var(--dim);border-radius:5px}
+.editing .row.picked{background:var(--hover)}.editing .row.picked::before{background:var(--accent);border-color:var(--accent)}.editing .row[data-set] .acts{display:none}

@@ -85,6 +85,20 @@ const local = (() => {
     seek: ({ to }) => { a.currentTime = to; },
     volume: ({ to }) => { a.volume = Math.max(0, Math.min(100, to)) / 100; },
     jump: ({ index }) => list[index] && go(index),
+    move: ({ from, to }) => {
+      if (!list[from] || !list[to] || from === to) return;
+      const cur = list[at];
+      list.splice(to, 0, ...list.splice(from, 1));
+      at = list.indexOf(cur); tellQueue();
+    },
+    // The song that plays stays: there would be nothing to show in its place.
+    remove: ({ index }) => {
+      if (!list[index] || index === at) return;
+      const [gone] = list.splice(index, 1);
+      if (natural) natural = natural.filter((s) => s !== gone);
+      if (index < at) at--;
+      tellQueue();
+    },
     repeat: () => { repeat = { NONE: 'ALL', ALL: 'ONE', ONE: 'NONE' }[repeat]; tell(); },
     shuffle: () => {
       const cur = list[at];
@@ -125,10 +139,12 @@ const local = (() => {
       if (mixed) ops.shuffle();
       load();
     },
-    add(song, next) {
+    add(song, next, to) {
       const put = (l, i) => l.splice(i, 0, song);
       if (natural) put(natural, next ? natural.indexOf(list[at]) + 1 : natural.length);
-      put(list, next ? at + 1 : list.length);
+      const spot = to ?? (next ? at + 1 : list.length);
+      put(list, spot);
+      if (to != null && spot <= at) at++;
       tellQueue();
     },
     // keep: another player of ours goes on, so YouTube Music stays silent.

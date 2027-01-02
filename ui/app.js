@@ -73,7 +73,7 @@ const forward = (msg) => post({ op: 'player', msg });
 const forPlayer = (msg) => { if (source()?.takes(msg.cmd)) { source().run(msg.cmd, msg); if (msg.cmd !== 'volume' || !ready) return; } forward(msg); };
 function send(cmd, args = {}) { ready || source()?.takes(cmd) ? forPlayer({ cmd, ...args }) : toast(tx('YouTube Music ещё загружается')); }
 // Requests that only read may be sent again; repeating a write could add a track twice.
-const READS = ['browse', 'more', 'search', 'videos', 'suggest', 'lyrics', 'playlists', 'description'];
+const READS = ['tracks', 'browse', 'more', 'search', 'videos', 'suggest', 'lyrics', 'playlists', 'description'];
 function ask(cmd, args = {}) {
   return new Promise((ok, fail) => {
     const req = ++seq;
@@ -278,7 +278,9 @@ async function show() {
       if (s) s.items = withFresh(s.items); else if (fresh().length) data.sections.push({ title: '', items: withFresh([]) });
     }
     const list = h('div', {});
-    view.replaceChildren(...[r.search != null && filters(r), data.header && hero(data), list].filter(Boolean));
+    const mine = data.editable && r.browse?.startsWith('VL');
+    if (mine) list.playlist = { id: r.browse.slice(2), data };
+    view.replaceChildren(...[r.search != null && filters(r), data.header && hero(data), mine && playlistEditor(list), list].filter(Boolean));
     list.append(...data.sections.map((s) => section(s, data)));
     if (!data.sections.length && r.made) list.append(empty(tx('Плейлист пока пустой'), tx('Найди трек и нажми плюс в его строке, чтобы добавить сюда.')));
     else if (!data.sections.length) list.append(empty(tx('Пусто'), data.message || tx('YouTube Music ничего не вернул для этой страницы.'), !logged && data.message ? tx('Войти') : null, login));
@@ -328,6 +330,7 @@ function pager(view, list, data, r) {
       }
       // A page of video results can be filtered away whole and still have a next one.
       more = d.sections.length || isVideoSearch(r) ? d.more : null;
+      data.more = more;
     } catch { more = null; }
     busy = false;
     if (more && mark.isConnected) eye.observe(mark);
@@ -464,7 +467,8 @@ const linked = (i) => i.links?.some((l) => l.page)
 function row(i, { ctx, n } = {}) {
   const act = () => open(i), id = i.play?.videoId;
   const add = (next) => async (e) => { e.stopPropagation(); if (local.on) return toast(tx('Сейчас играет osu!, у неё своя очередь')); if (spot.on) return toast(tx('Сейчас играет Spotify, у него своя очередь')); try { await ask('enqueue', { videoId: id, next }); toast(next ? tx('Сыграет следующим') : tx('Добавлено в очередь')); } catch (x) { toast(x.message); } };
-  return h('div', { class: `row${i.top ? ' top' : ''}${id && id === state.id ? ' cur' : ''}`, 'data-v': id, tabindex: 0, role: 'button', 'aria-label': i.title, onclick: act, onkeydown: press(act) },
+  const what = !spot.on && (i.song ? { song: i.song } : i.row && !i.run && id ? { id } : null);
+  return h('div', { class: `row${i.top ? ' top' : ''}${id && id === state.id ? ' cur' : ''}`, 'data-v': id, 'data-set': i.set, tabindex: 0, role: 'button', 'aria-label': i.title, onclick: act, onkeydown: press(act), draggable: what ? 'true' : null, ondragstart: what ? (e) => startDrag({ ...what, set: i.set, el: e.currentTarget }, e) : null },
     h('div', { class: 'art' }, n ? String(n) : img(i.art || ctx?.art, i.top ? 200 : 96)),
     h('div', { style: 'min-width:0' }, h('div', { class: 't', title: i.title }, i.title), h('div', { class: 's' }, linked(i))),
     h('div', { class: 'acts' }, i.song ? osuActs(i) : i.run ? spotActs(i) : id && [h('button', { class: 'icon', title: tx('В плейлист'), 'aria-label': tx('В плейлист'), onclick: (e) => { e.stopPropagation(); openPicker(e.currentTarget, { id, title: i.title }); } }, icon('plus')), h('button', { class: 'icon', title: tx('Сыграть следующим'), 'aria-label': tx('Сыграть следующим'), onclick: add(true) }, icon('after')), h('button', { class: 'icon', title: tx('В очередь'), 'aria-label': tx('В очередь'), onclick: add(false) }, icon('add')), discordOn() && discordButton(tx('В Discord'), () => trackToDiscord(id))]),
@@ -731,7 +735,7 @@ function withFresh(items) {
 let mine = [], picker = null;
 function closePicker() { picker?.box.remove(); picker = null; placeSpotify(); }
 // track: { id, title }, or null to only create a playlist.
-function openPicker(anchor, track) {
+function openPicker(anchor, track, bulk) {
   const again = picker?.anchor === anchor;
   closePicker();
   if (again) return;
@@ -750,23 +754,25 @@ function openPicker(anchor, track) {
     busy = false; box.classList.remove('busy');
   };
   const add = (p) => run(async () => {
+    if (bulk) { await bulk.move(p); prefs.lastList = p.id; return save(); }
     if (p.has) return toast(tx('Уже есть в «{0}»', p.title));
     await ask('addto', { playlistId: p.id, videoId: track.id });
     prefs.lastList = p.id; save();
     toast(tx('Добавлено в «{0}»', p.title));
   });
   const create = (title) => run(async () => {
-    const { id } = await ask('create', { title, videoId: track?.id });
+    const { id } = await ask('create', bulk ? { title, videoIds: bulk.ids } : { title, videoId: track?.id });
     prefs.lastList = id; prefs.made = [{ id, title, at: Date.now() }, ...fresh()]; save();
+    if (bulk) return bulk.made({ id, title });
     toast(track ? tx('Создан «{0}», трек уже в нём', title) : tx('Создан «{0}»', title));
     if (!track) go({ browse: 'VL' + id, auth: true, made: true });
   });
   const draw = () => {
     const name = field.value.trim(), low = name.toLowerCase();
-    const shown = track ? mine.filter((p) => p.title.toLowerCase().includes(low)) : [];
+    const shown = track ? mine.filter((p) => p.id !== bulk?.from && !(bulk && p.id === 'LM') && p.title.toLowerCase().includes(low)) : [];
     const exact = track && mine.some((p) => p.title.toLowerCase() === low);
     list.replaceChildren(...[
-      ...shown.map((p) => h('button', { onclick: () => add(p) }, h('div', { class: 'art' }, img(p.art, 80)), h('span', {}, p.title), p.has && icon('check'))),
+      ...shown.map((p) => h('button', { onclick: () => add(p) }, h('div', { class: 'art' }, img(p.art, 80)), h('span', {}, p.title), !bulk && p.has && icon('check'))),
       name && !exact && h('button', { class: 'new', onclick: () => create(name) }, h('div', { class: 'art' }, icon('plus')), h('span', {}, tx('Создать «{0}»', name))),
       track && !name && !shown.length && h('p', { class: 's' }, loading ? tx('Загружаю плейлисты') : failed || tx('Плейлистов пока нет. Введи название, чтобы создать.')),
     ].filter(Boolean));
@@ -1015,15 +1021,173 @@ setInterval(() => state.playing && tick(), 250);
 const passed = () => (state.playing && !state.ad ? ((performance.now() - stamp) / 1000) * (state.rate || 1) : 0);
 const now = () => Math.min(state.dur || 0, base + passed());
 function seekTo(t) { if (!state.dur || state.ad) return; base = Math.max(0, Math.min(state.dur - 1, t)); stamp = performance.now(); tick(); followLyrics(base); send('seek', { to: base }); }
+/* ---------- the queue arranged by hand ---------- */
+// What is being dragged: {from} a queue row, {id} a YouTube track, {song} a song of osu!.
+let drag = null, queueEdited = false;
+function startDrag(what, e) {
+  e.dataTransfer.effectAllowed = 'copyMove';
+  e.dataTransfer.setData('text/plain', '');
+  if (tab !== 'queue') { tab = 'queue'; side(); }
+  drag = what;
+}
+function endDrag() {
+  if (!drag) return;
+  drag = null; mark(); side();
+}
+function queueRow(i, n) {
+  const at = i.n ?? n, own = at < (queue.own ?? queue.items.length), act = () => send('jump', { index: at });
+  return h('div', {
+    class: 'row' + (at === queue.at ? ' cur' : ''), 'data-n': at, tabindex: 0, role: 'button', 'aria-label': i.title, onclick: act, onkeydown: press(act),
+    draggable: 'true', ondragstart: (e) => startDrag(own ? { from: at } : { id: i.videoId }, e),
+  }, h('div', { class: 'art' }, img(i.art, 80)), h('div', { style: 'min-width:0' }, h('div', { class: 't' }, i.title), h('div', { class: 's' }, i.sub)),
+    h('div', { class: 'd' }, i.dur, own && at !== queue.at && h('button', { class: 'icon drop-x', title: tx('Убрать'), 'aria-label': tx('Убрать: {0}', i.title), onclick: (e) => { e.stopPropagation(); queueEdited = true; send('remove', { index: at }); } }, icon('close'))));
+}
+// Where in the queue the pointer is: before the first row whose middle is below it.
+function dropPlace(y) {
+  const rows = [...$('#side').querySelectorAll('.row')];
+  const row = rows.find((r) => { const b = r.getBoundingClientRect(); return y < b.top + b.height / 2; });
+  const own = queue.own ?? queue.items.length;
+  return { to: Math.min(own, row ? +row.dataset.n : own), row, last: rows.at(-1) };
+}
+function mark(place) {
+  document.querySelectorAll('.drop-before, .drop-after').forEach((r) => r.classList.remove('drop-before', 'drop-after'));
+  if (place?.row) place.row.classList.add('drop-before');
+  else place?.last?.classList.add('drop-after');
+}
+async function dropped(what, to) {
+  queueEdited = true;
+  if (what.from != null) return send('move', { from: what.from, to: to > what.from ? to - 1 : to });
+  if (what.song) {
+    if (!local.on) return toast(tx('Сначала включи песню из osu!'));
+    local.add(what.song, false, to); return toast(tx('Добавлено в очередь'));
+  }
+  if (local.on) return toast(tx('Сейчас играет osu!, у неё своя очередь'));
+  try { await ask('enqueue', { videoId: what.id, at: to }); toast(tx('Добавлено в очередь')); } catch (x) { toast(x.message); }
+}
+// Inside one of the account's own playlists: where the dragged entry would go.
+function playlistPlace(e) {
+  const over = drag?.set && e.target.closest?.('.row[data-set]');
+  if (!over) return null;
+  let holder = over.parentElement;
+  while (holder && !holder.playlist) holder = holder.parentElement;
+  if (!holder || !holder.contains(drag.el)) return null;
+  const rows = [...holder.querySelectorAll('.row[data-set]')], b = over.getBoundingClientRect();
+  const before = rows[rows.indexOf(over) + (e.clientY < b.top + b.height / 2 ? 0 : 1)];
+  // Below the last row shown there may be pages not loaded yet: "the very end" would be wrong.
+  if (!before && holder.playlist.data.more) return null;
+  return { holder, rows, before, row: before, last: rows.at(-1) };
+}
+async function reorder({ holder, rows, before }, el) {
+  if (before === el || rows[rows.indexOf(el) + 1] === before) return;
+  const { id } = holder.playlist, set = el.dataset.set;
+  if (before) before.before(el); else rows.at(-1).after(el);
+  try { await ask('reorder', { playlistId: id, set, before: before?.dataset.set }); toast(tx('Порядок сохранён')); }
+  catch (x) { toast(x.message); show(); }
+}
+/* ---------- editing one of the account's own playlists ---------- */
+function playlistEditor(holder) {
+  const { id } = holder.playlist, rows = () => [...holder.querySelectorAll('.row[data-set]')];
+  const picked = () => rows().filter((r) => r.classList.contains('picked'));
+  let sure = false, busy = false;
+  const count = h('span', { class: 's' }), all = h('button', { class: 'pill' }, tx('Выбрать показанные'));
+  const move = h('button', { class: 'pill' }, tx('Перенести')), del = h('button', { class: 'pill' });
+  const toggle = h('button', { class: 'pill' }, tx('Изменить'));
+  const tools = h('span', { class: 'edit-tools', hidden: true }, count, all, move, del);
+  const draw = () => {
+    const n = picked().length;
+    count.textContent = tx('Выбрано: {0}', n);
+    move.disabled = del.disabled = busy || !n;
+    del.textContent = sure ? tx('Точно удалить: {0}', n) : tx('Удалить');
+  };
+  const items = (list) => list.map((r) => ({ set: r.dataset.set, videoId: r.dataset.v }));
+  // Rows leave the page only after the account has agreed.
+  const take = async (list) => { await ask('removefrom', { playlistId: id, items: items(list) }); list.forEach((r) => r.remove()); };
+  // YouTube says "done" before the tracks can be seen, so look until they are all there.
+  const arrived = async (to, ids) => {
+    for (let n = 0; n < 4; n++) {
+      if (n) await new Promise((ok) => setTimeout(ok, 1500));
+      try { const have = new Set(await ask('tracks', { playlistId: to })); if (ids.every((v) => have.has(v))) return true; } catch { /* a new playlist takes a moment */ }
+    }
+    return false;
+  };
+  const work = async (job) => {
+    busy = true; draw();
+    try { await job(); } catch (e) { toast(e.message); post({ op: 'log', text: `${new Date().toISOString()} playlist edit: ${e.message}` }); }
+    busy = false; sure = false; draw();
+  };
+  toggle.onclick = () => {
+    const on = !holder.classList.contains('editing');
+    holder.classList.toggle('editing', on);
+    rows().forEach((r) => r.classList.remove('picked'));
+    tools.hidden = !on; toggle.textContent = on ? tx('Готово') : tx('Изменить'); sure = false; draw();
+  };
+  all.onclick = () => { const every = picked().length < rows().length; rows().forEach((r) => r.classList.toggle('picked', every)); sure = false; draw(); };
+  del.onclick = () => {
+    if (!sure) { sure = true; return draw(); }
+    const list = picked();
+    work(async () => { await take(list); toast(tx('Удалено из плейлиста: {0}', list.length)); });
+  };
+  move.onclick = () => {
+    const list = picked(), ids = [...new Set(list.map((r) => r.dataset.v))];
+    // Nothing leaves this playlist until the other one is seen to hold all of it.
+    const done = async (p) => {
+      if (!await arrived(p.id, ids)) return toast(tx('Треки скопированы, но не убраны отсюда: проверь «{0}»', p.title));
+      await take(list); draw(); toast(tx('Перенесено в «{0}»: {1}', p.title, list.length));
+    };
+    openPicker(move, { id: ids[0], title: tx('Выбрано: {0}', list.length) }, {
+      from: id, ids,
+      move: async (p) => {
+        const have = new Set(await ask('tracks', { playlistId: p.id })), missing = ids.filter((v) => !have.has(v));
+        if (missing.length) await ask('addmany', { playlistId: p.id, videoIds: missing });
+        await done(p);
+      },
+      made: done,
+    });
+  };
+  // While editing, a click on a row chooses it instead of playing.
+  const choose = (e) => {
+    const row = holder.classList.contains('editing') && e.target.closest('.row[data-set]');
+    if (!row || (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault(); e.stopPropagation();
+    if (!busy) { row.classList.toggle('picked'); sure = false; draw(); }
+  };
+  holder.addEventListener('click', choose, true); holder.addEventListener('keydown', choose, true);
+  return h('div', { class: 'edit-bar' }, toggle, tools, h('p', { class: 's' }, tx('Порядок треков можно менять мышью, он сохранится в плейлисте')));
+}
+const overQueue = (e) => drag && tab === 'queue' && $('#side').contains(e.target);
+document.addEventListener('dragover', (e) => {
+  const place = overQueue(e) ? dropPlace(e.clientY) : playlistPlace(e);
+  mark(place); if (place) e.preventDefault();
+});
+document.addEventListener('drop', (e) => {
+  const place = playlistPlace(e);
+  if (place) {
+    e.preventDefault();
+    const { el } = drag;
+    mark(); reorder(place, el); return endDrag();
+  }
+  if (!overQueue(e)) return;
+  e.preventDefault();
+  const what = drag, { to } = dropPlace(e.clientY);
+  drag = null; mark(); dropped(what, to).finally(side);
+});
+document.addEventListener('dragend', endDrag);
+// A row that was redrawn while being dragged never reports the end.
+document.addEventListener('mousemove', (e) => { if (!e.buttons) endDrag(); });
+
 async function side() {
   const box = $('#side');
   document.querySelectorAll('.tabs [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
   if (tab !== 'lyrics' || !state.id) $('#lyr-tools').replaceChildren();
   if (tab === 'queue') {
     lyricsFor = '';
+    if (drag) return; // redrawing would pull the rows from under the pointer
     if (!queue.items.length) return box.replaceChildren(empty(tx('Очередь пуста'), tx('Включи любой трек, и здесь появится продолжение.')));
-    box.replaceChildren(...queue.items.map((i, n) => { const act = () => send('jump', { index: n }); return h('div', { class: 'row' + (n === queue.at ? ' cur' : ''), tabindex: 0, role: 'button', 'aria-label': i.title, onclick: act, onkeydown: press(act) }, h('div', { class: 'art' }, img(i.art, 80)), h('div', { style: 'min-width:0' }, h('div', { class: 't' }, i.title), h('div', { class: 's' }, i.sub)), h('div', { class: 'd' }, i.dur)); }));
-    box.children[queue.at]?.scrollIntoView({ block: 'nearest' });
+    const y = box.scrollTop;
+    box.replaceChildren(...queue.items.map(queueRow));
+    // After an edit by hand the list stays where the user left it.
+    if (queueEdited) { queueEdited = false; box.scrollTop = y; }
+    else box.children[queue.at]?.scrollIntoView({ block: 'nearest' });
     return;
   }
   if (!state.id) return box.replaceChildren(empty(tx('Текста нет'), tx('Сначала включи трек.')));

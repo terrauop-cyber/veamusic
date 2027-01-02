@@ -16,6 +16,12 @@ one file, `veamusic.exe`. Put it anywhere and open it.
 
 ![Search and synced lyrics](docs/screenshots/main.png)
 
+## New in 0.12
+
+- **Edit a playlist.** The button inside your own playlist lets you pick several tracks, delete them or move them to another or a new playlist.
+- **Your own order.** Drag tracks in your playlist with the mouse; the order is saved to your account.
+- **The queue by hand.** Drag tracks inside the queue, drop tracks from search and playlists into it, remove them with the cross.
+
 ## New in 0.11
 
 - **Spotify looks like the rest of VeaMusic.** Library, search, playlists, albums and artists are

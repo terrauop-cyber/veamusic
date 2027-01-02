@@ -54,6 +54,8 @@
         play,
         page: page(r.navigationEndpoint),
         row: true,
+        // The entry's own number in a playlist: the same track may be there twice.
+        set: r.playlistItemData?.playlistSetVideoId,
       };
     }
     if ((r = node.musicTwoRowItemRenderer)) {
@@ -104,6 +106,8 @@
         return n.forEach(walk);
       }
       for (const [k, r] of Object.entries(n)) {
+        // Only the account's own playlists come with this one.
+        if (k === 'musicEditablePlaylistDetailHeaderRenderer') out.editable = true;
         if (HEADERS.includes(k) && !out.header) {
           const buttons = JSON.stringify(r.buttons || r.playButton || r.menu || {});
           const id = buttons.match(/"playlistId":"([^"]+)"/)?.[1];
@@ -212,6 +216,19 @@
     const to = q.selectedItemIndex + by;
     if (to >= 0 && to < q.items.length) store().dispatch({ type: 'SET_INDEX', payload: to });
   };
+  // MOVE_ITEM and REMOVE_ITEM leave the selected number as it was, so it would point at another
+  // track. Selecting the same entry at its new place does not restart it.
+  const keepCurrent = (action) => {
+    const { items, selectedItemIndex: at } = store().getState().queue, cur = items[at];
+    store().dispatch(action);
+    const now = cur ? store().getState().queue.items.indexOf(cur) : -1;
+    if (now >= 0 && now !== at) store().dispatch({ type: 'SET_INDEX', payload: now });
+  };
+  async function editList(playlistId, actions) {
+    const j = await fetchApi('/browse/edit_playlist', { playlistId, actions });
+    if (j.status !== 'STATUS_SUCCEEDED') throw new Error('YouTube Music не принял изменение');
+    return true;
+  }
   const likeButton = () => $('ytmusic-player-bar #button-shape-like button') || $('like-button-view-model button');
   const isLiked = () => {
     const old = $('ytmusic-player-bar ytmusic-like-button-renderer');
@@ -286,7 +303,7 @@
       const s = l.contents?.sectionListRenderer?.contents?.[0]?.musicDescriptionShelfRenderer;
       return s ? { text: text(s.description), source: text(s.footer) } : null;
     },
-    async enqueue({ videoId, next }) {
+    async enqueue({ videoId, next, at }) {
       const s = store();
       const q = s.getState().queue;
       if (!q.items.length) return ops.play({ videoId });
@@ -295,7 +312,7 @@
         type: 'ADD_ITEMS',
         payload: {
           nextQueueItemId: q.nextQueueItemId,
-          index: next ? q.selectedItemIndex + 1 : q.items.length,
+          index: at != null ? Math.min(at, q.items.length) : next ? q.selectedItemIndex + 1 : q.items.length,
           items: j.queueDatas.map((d) => d.content).filter(Boolean),
           shuffleEnabled: false,
           shouldAssignIds: true,
@@ -328,9 +345,35 @@
       if (j.status !== 'STATUS_SUCCEEDED') throw new Error('YouTube Music не принял трек');
       return true;
     },
-    async create({ title, videoId }) {
+    // Puts an entry before another one, or at the very end. Saved in the account.
+    async reorder({ playlistId, set, before }) {
+      const j = await fetchApi('/browse/edit_playlist', {
+        playlistId, actions: [{ action: 'ACTION_MOVE_VIDEO_BEFORE', setVideoId: set, ...(before ? { movedSetVideoIdSuccessor: before } : {}) }],
+      });
+      if (j.status !== 'STATUS_SUCCEEDED') throw new Error('YouTube Music не принял новый порядок');
+      return true;
+    },
+    // What a playlist holds, all pages. Only its own entries carry `set`: suggestions do not.
+    async tracks({ playlistId }) {
+      const ids = [];
+      let page = parse(await fetchApi('/browse', { browseId: 'VL' + playlistId }));
+      for (let n = 0; page && n < 60; n++) {
+        ids.push(...page.sections.flatMap((s) => s.items).filter((i) => i.set && i.play?.videoId).map((i) => i.play.videoId));
+        page = page.more ? parse(await fetchApi('/browse', { continuation: page.more })) : null;
+      }
+      return ids;
+    },
+    // Several at once, for the edit mode of a playlist. The caller leaves out what is already
+    // there: YouTube refuses the whole request over one duplicate.
+    async addmany({ playlistId, videoIds }) {
+      return editList(playlistId, videoIds.map((v) => ({ action: 'ACTION_ADD_VIDEO', addedVideoId: v })));
+    },
+    async removefrom({ playlistId, items }) {
+      return editList(playlistId, items.map((i) => ({ action: 'ACTION_REMOVE_VIDEO', setVideoId: i.set, removedVideoId: i.videoId })));
+    },
+    async create({ title, videoId, videoIds = videoId ? [videoId] : null }) {
       const j = await fetchApi('/playlist/create', {
-        title, privacyStatus: 'PRIVATE', ...(videoId ? { videoIds: [videoId] } : {}),
+        title, privacyStatus: 'PRIVATE', ...(videoIds ? { videoIds } : {}),
       });
       if (!j.playlistId) throw new Error('YouTube Music не создал плейлист');
       // YouTube needs a moment before a new playlist can be opened.
@@ -372,6 +415,14 @@
       to > 0 && p.isMuted?.() && p.unMute?.();
     },
     jump: ({ index }) => store().dispatch({ type: 'SET_INDEX', payload: index }),
+    // Drag and drop in our queue panel. Only the queue proper: autoplay suggestions are not in `items`.
+    move: ({ from, to }) => {
+      const n = store().getState().queue.items.length;
+      if (from >= 0 && from < n && to >= 0 && to < n && from !== to) keepCurrent({ type: 'MOVE_ITEM', payload: { fromIndex: from, toIndex: to } });
+    },
+    remove: ({ index }) => {
+      if (index >= 0 && index < store().getState().queue.items.length) keepCurrent({ type: 'REMOVE_ITEM', payload: index });
+    },
     sound: (v) => sound.set(v),
     melody: () => send({ type: 'melody', guess: sound.melody() }),
     spectrum: () => send({ type: 'spectrum', bars: sound.spectrum() }),
@@ -434,12 +485,15 @@
     // Unless the user is on this page and pressed play here.
     if (held && playing && !document.documentElement.hasAttribute('data-vea-shown')) quiet();
 
-    const queueKey = list.map((i) => i.videoId).join() + '|' + at;
+    const own = s.queue?.items?.length || 0;
+    const queueKey = list.map((i) => i.videoId).join() + '|' + at + '|' + own;
     if (queueKey !== sentQueue) {
       sentQueue = queueKey;
       send({
-        type: 'queue', at,
-        items: list.filter((i) => i.videoId).map((i) => ({
+        type: 'queue', at, own,
+        // n: the entry's place in YouTube's queue.
+        items: list.map((i, n) => ({ ...i, n })).filter((i) => i.videoId).map((i) => ({
+          n: i.n,
           videoId: i.videoId, title: text(i.title), sub: text(i.shortBylineText), dur: text(i.lengthText), art: thumb(i),
         })),
       });
